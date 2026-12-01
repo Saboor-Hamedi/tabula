@@ -9,6 +9,7 @@ import {
   quoteIdent,
   quoteString,
   stripFileName,
+  uniqueIdentifier,
 } from './sql'
 
 export interface IngestCSVInput {
@@ -17,6 +18,8 @@ export interface IngestCSVInput {
   sessionId: string
   /** Explicit schema for restored/replaced sessions. */
   schemaName?: string
+  /** Existing table names in the target schema so newly attached files never overwrite them. */
+  existingTableNames?: string[]
 }
 
 export async function ingestCSV({
@@ -24,19 +27,22 @@ export async function ingestCSV({
   file,
   sessionId,
   schemaName: requestedSchema,
+  existingTableNames,
 }: IngestCSVInput): Promise<IngestResult> {
   const schemaName = requestedSchema ?? buildSchemaName(sessionId)
-  const registeredPath = `upload_${sessionId}.csv`
+  const registeredPath = `upload_${sessionId}_${Date.now()}.csv`
   const bytes = new Uint8Array(await file.arrayBuffer())
 
   await handle.db.registerFileBuffer(registeredPath, bytes)
   await handle.connection.query(`CREATE SCHEMA IF NOT EXISTS ${quoteIdent(schemaName)}`)
 
-  const tableName = normalizeIdentifier(stripFileName(file.name), 'data')
+  const usedNames = new Set((existingTableNames ?? []).map((n) => n.toLowerCase()))
+  const baseName = normalizeIdentifier(stripFileName(file.name), 'data')
+  const tableName = usedNames.size > 0 ? uniqueIdentifier(baseName, usedNames) : baseName
   const target = qualifiedName(schemaName, tableName)
 
   await handle.connection.query(
-    `CREATE TABLE ${target} AS
+    `CREATE OR REPLACE TABLE ${target} AS
      SELECT * FROM read_csv_auto(${quoteString(registeredPath)}, ${CSV_READ_OPTIONS})`,
   )
 

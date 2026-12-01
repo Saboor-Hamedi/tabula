@@ -107,12 +107,66 @@ export const Welcome = memo(function Welcome() {
   }, [activeSession, digest, sessions])
 
   if (!activeSession || !summary) {
+    const generalStarters: StarterItem[] = [
+      {
+        icon: ActivityIcon,
+        title: 'How Lumina Tabula Works',
+        desc: 'How does in-browser spreadsheet analysis and charting work?',
+        prompt: 'Explain how Lumina Tabula works, what files I can analyze, and what charts or summaries I can generate.',
+      },
+      {
+        icon: TableIcon,
+        title: 'What Can I Ask My Data?',
+        desc: 'See example questions for sales, finance, and research files',
+        prompt: 'What are the best questions and analyses I can run once I upload a CSV or Excel spreadsheet?',
+      },
+      {
+        icon: SearchIcon,
+        title: '100% Local & Private',
+        desc: 'Learn how your spreadsheets stay on your device',
+        prompt: 'How does Lumina Tabula keep my spreadsheets private on my device while answering questions?',
+      },
+      {
+        icon: FileIcon,
+        title: 'Multi-File & Exports',
+        desc: 'Combine multiple workbooks and export PDF, Word, or Excel',
+        prompt: 'How can I compare multiple CSV or Excel files together and export reports to PDF, Word, or Excel?',
+      },
+    ]
+
     return (
       <article className="message message-assistant message-welcome-plain">
         <div className="markdown">
           <p>
-            Upload a CSV or Excel spreadsheet to start exploring your data in plain English.
+            Welcome to <strong>Lumina Tabula</strong>. You can chat right now to explore how the workspace works, or drop any <strong>CSV</strong> or <strong>Excel (.xlsx)</strong> file into the left <strong>Sources</strong> panel (or anywhere on this chat) to analyze your data in plain English.
           </p>
+        </div>
+
+        <div className="welcome-suggestions-grid">
+          {generalStarters.map((starter) => {
+            const Icon = starter.icon
+            return (
+              <button
+                key={starter.prompt}
+                type="button"
+                className="welcome-suggestion-card"
+                disabled={isStreaming}
+                onClick={() => void sendMessage(starter.prompt)}
+                title={starter.prompt}
+              >
+                <div className="welcome-suggestion-icon">
+                  <Icon size={15} />
+                </div>
+                <div className="welcome-suggestion-body">
+                  <span className="welcome-suggestion-title">{starter.title}</span>
+                  <span className="welcome-suggestion-desc">{starter.desc}</span>
+                </div>
+                <div className="welcome-suggestion-arrow">
+                  <ArrowUpIcon size={13} />
+                </div>
+              </button>
+            )
+          })}
         </div>
       </article>
     )

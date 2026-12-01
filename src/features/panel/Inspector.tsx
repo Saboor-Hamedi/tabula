@@ -1,7 +1,14 @@
 import { getWorkspaceScope, stickyNotesStorageKey } from '../../core/storage/scope'
 import { formatCount } from '../../core/utils/format'
+import type { PanelTab } from '../../core/types'
 import { useAuthUser } from '../auth/useProfile'
-import { ActivityIcon } from '../common/Icons'
+import {
+  ActivityIcon,
+  DatabaseIcon,
+  FileIcon,
+  PanelRightIcon,
+  SparklesIcon,
+} from '../common/Icons'
 import { useSessionActions, useSessionState } from '../SessionProvider'
 import { StickyBoard } from '../theme'
 import { TraceEntry } from '../trace/TraceEntry'
@@ -9,10 +16,23 @@ import { FilePanel } from './FilePanel'
 import { PythonPanel } from './PythonPanel'
 
 export interface InspectorProps {
+  collapsed?: boolean
+  onToggle?: () => void
   onSwitchToChat?: () => void
 }
 
-export function Inspector({ onSwitchToChat: _onSwitchToChat }: InspectorProps = {}) {
+const STUDIO_RAIL_TABS: Array<{ tab: PanelTab; label: string; icon: typeof DatabaseIcon }> = [
+  { tab: 'file', label: 'Data', icon: DatabaseIcon },
+  { tab: 'notes', label: 'Notes', icon: FileIcon },
+  { tab: 'python', label: 'Results', icon: SparklesIcon },
+  { tab: 'trace', label: 'Activity', icon: ActivityIcon },
+]
+
+export function Inspector({
+  collapsed = false,
+  onToggle,
+  onSwitchToChat: _onSwitchToChat,
+}: InspectorProps = {}) {
   const {
     panelTab,
     traces,
@@ -21,15 +41,60 @@ export function Inspector({ onSwitchToChat: _onSwitchToChat }: InspectorProps = 
     streamingSessionId,
     notesVersion,
   } = useSessionState()
-  const { setPanelTab } = useSessionActions()
+  const { setPanelTab, openPanel } = useSessionActions()
 
   const user = useAuthUser()
   const notesStorageKey = stickyNotesStorageKey(getWorkspaceScope(user?.id ?? null))
   const streamingHere = isStreaming && streamingSessionId === activeSession?.id
 
+  if (collapsed) {
+    return (
+      <aside className="inspector is-collapsed-rail" aria-label="Studio rail">
+        <div className="sidebar-rail-top">
+          {onToggle ? (
+            <button
+              type="button"
+              className="sidebar-inline-toggle-btn"
+              onClick={onToggle}
+              title="Open studio panel"
+              aria-label="Open studio panel"
+            >
+              <PanelRightIcon size={16} />
+            </button>
+          ) : null}
+        </div>
+        <div className="sidebar-rail-list">
+          {STUDIO_RAIL_TABS.map(({ tab, label, icon: Icon }) => (
+            <button
+              key={tab}
+              type="button"
+              className={`sidebar-rail-icon-btn is-rail-tab ${panelTab === tab ? 'is-active' : ''}`}
+              onClick={() => openPanel(tab)}
+              title={label}
+              aria-label={`Open ${label}`}
+            >
+              <Icon size={15} />
+            </button>
+          ))}
+        </div>
+      </aside>
+    )
+  }
+
   return (
     <aside className="inspector" aria-label="Inspector">
       <div className="inspector-head">
+        {onToggle ? (
+          <button
+            type="button"
+            className="sidebar-inline-toggle-btn"
+            onClick={onToggle}
+            title="Collapse studio panel"
+            aria-label="Collapse studio panel"
+          >
+            <PanelRightIcon size={16} />
+          </button>
+        ) : null}
         <div className="inspector-tabs" role="tablist">
           <button
             type="button"

@@ -1,14 +1,13 @@
-import { memo, useContext, useRef, useState } from 'react'
-import { exportAnalysisAsDoc, exportAnalysisAsPdf } from '../../../core/export/exportFormats'
-import type { ChatMessage, Session } from '../../../core/types'
+import { memo, useRef, useState } from 'react'
+import type { ChatMessage, ToolTraceEntry } from '../../../core/types'
 import { openPricingModal } from '../../../core/supabase/usage'
 import { formatCompact, formatTime } from '../../../core/utils/format'
-import { ArrowRightIcon, CheckIcon, CopyIcon, DownloadIcon, FileIcon } from '../../common/Icons'
+import { ArrowRightIcon } from '../../common/Icons'
+import { GlobalActionsDropdown } from '../../common/GlobalActionsDropdown'
 import { FigureLightbox } from '../../common/FigureLightbox'
 import { useIsAdmin } from '../../auth/useProfile'
 import { Composer, Publish } from '../../posts'
 import { useSessionActions } from '../../SessionProvider'
-import { SessionStateContext } from '../../session/sessionContext'
 import { copyRichAnswer } from '../lib/copyAnswer'
 import { Renderer } from './Renderer'
 import { Suggestions } from './Suggestions'
@@ -25,25 +24,58 @@ export interface MessageBubbleProps {
   message: ChatMessage
   streaming: boolean
   activity: string | null
+  liveTraces?: ToolTraceEntry[]
   /** Disabled while another turn is running. */
   busy: boolean
   /** The dataset this answer came from, shown on the published page. */
   datasetName?: string | null
 }
 
+function formatTraceStepLabel(trace: ToolTraceEntry): string {
+  const purpose =
+    typeof trace.args?.purpose === 'string' && trace.args.purpose.trim().length > 0
+      ? trace.args.purpose.trim()
+      : null
+  if (purpose) return purpose
+  if (trace.toolName === 'search_web') {
+    const query =
+      typeof trace.args?.query === 'string' && trace.args.query.trim().length > 0
+        ? trace.args.query.trim().slice(0, 48)
+        : ''
+    return query ? `Searching live web: ${query}…` : 'Searching live web & market trends…'
+  }
+  if (trace.toolName === 'scrape_website') {
+    const rawUrl = typeof trace.args?.url === 'string' ? trace.args.url.trim() : ''
+    let host = rawUrl
+    try {
+      host = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`).hostname.replace(/^www\./, '')
+    } catch {
+      host = rawUrl.slice(0, 42)
+    }
+    return host ? `Scraping website: ${host}…` : 'Scraping website data…'
+  }
+  if (trace.toolName === 'save_dataset') {
+    const title =
+      typeof trace.args?.title === 'string' && trace.args.title.trim().length > 0
+        ? trace.args.title.trim().slice(0, 42)
+        : ''
+    return title ? `Saving "${title}" to Workspace & Excel…` : 'Saving cleaned dataset to Workspace & Excel…'
+  }
+  if (trace.toolName === 'inspect_schema') return 'Inspecting dataset structure & columns'
+  if (trace.toolName === 'run_python') return 'Running Python analysis & statistical modeling'
+  return 'Querying records & computing metrics'
+}
+
 export const Bubble = memo(function Bubble({
   message,
   streaming,
   activity,
+  liveTraces,
   busy,
   datasetName = null,
 }: MessageBubbleProps) {
   const { editFigure, sendMessage, saveToNotes } = useSessionActions()
-  const sessionState = useContext(SessionStateContext)
   const isAdmin = useIsAdmin()
-  const [copied, setCopied] = useState(false)
-  const [savedNote, setSavedNote] = useState(false)
-  const [exportingFormat, setExportingFormat] = useState<'pdf' | 'docx' | null>(null)
   const [composing, setComposing] = useState(false)
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -54,69 +86,27 @@ export const Bubble = memo(function Bubble({
   const isThinking = streaming && !isUser && content.trim().length === 0 && !hasCodeSteps
 
   const handleCopy = async () => {
-    try {
-      await copyRichAnswer(bodyRef.current, content)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1500)
-    } catch {
-      setCopied(false)
-    }
+    await copyRichAnswer(bodyRef.current, content)
   }
 
   const handleSaveToNotes = () => {
     saveToNotes(content)
-    setSavedNote(true)
-    window.setTimeout(() => setSavedNote(false), 2000)
-  }
-
-  const resolveExportPayload = (): { session: Session; exportMessages: ChatMessage[] } => {
-    const session: Session = sessionState?.activeSession ?? {
-      id: 'export',
-      fileName: datasetName || 'Executive_Report.xlsx',
-      fileType: 'xlsx',
-      fileSize: 0,
-      uploadedAt: Date.now(),
-      schemaName: 'main',
-      tables: [],
-      primaryTable: null,
-    }
-    return { session, exportMessages: [message] }
-  }
-
-  const handleExportPdf = async () => {
-    if (exportingFormat) return
-    setExportingFormat('pdf')
-    try {
-      const { session, exportMessages } = resolveExportPayload()
-      await exportAnalysisAsPdf(session, exportMessages)
-    } catch (err) {
-      console.warn('PDF export failed:', err)
-    } finally {
-      setExportingFormat(null)
-    }
-  }
-
-  const handleExportDocx = async () => {
-    if (exportingFormat) return
-    setExportingFormat('docx')
-    try {
-      const { session, exportMessages } = resolveExportPayload()
-      await exportAnalysisAsDoc(session, exportMessages)
-    } catch (err) {
-      console.warn('Word export failed:', err)
-    } finally {
-      setExportingFormat(null)
-    }
   }
 
   if (isUser) {
     return (
-      <article className="message message-user is-memo-heading">
-        <h2 className="user-memo-heading">{content}</h2>
-        <time className="message-time">{formatTime(message.createdAt)}</time>
+      <article className="message message-user">
+        <div className="user-bubble">{content}</div>
       </article>
     )
   }
+
+  const activeTrace = Array.isArray(liveTraces) && liveTraces.length > 0
+    ? (liveTraces.find((t) => t.status === 'running') ?? liveTraces[liveTraces.length - 1])
+    : null
+  const thinkingLabel = activeTrace
+    ? formatTraceStepLabel(activeTrace)
+    : (activity ?? 'Analyzing data…')
 
   return (
     <article
@@ -124,13 +114,9 @@ export const Bubble = memo(function Bubble({
       data-message-id={message.id}
     >
       {isThinking ? (
-        <div className="thinking">
-          <span className="thinking-dots" aria-hidden>
-            <span />
-            <span />
-            <span />
-          </span>
-          <span>{activity ?? 'Reading your data…'}</span>
+        <div className="chatgpt-thinking-row" role="status" aria-live="polite">
+          <span className="chatgpt-thinking-orb" aria-hidden />
+          <span className="chatgpt-thinking-shimmer">{thinkingLabel}</span>
         </div>
       ) : (
         <div ref={bodyRef}>
@@ -145,13 +131,9 @@ export const Bubble = memo(function Bubble({
             onOpenImage={(idx) => setLightboxIndex(idx)}
           />
           {streaming ? (
-            <div className="thinking is-inline-live">
-              <span className="thinking-dots" aria-hidden>
-                <span />
-                <span />
-                <span />
-              </span>
-              <span>{activity ?? 'Writing insights…'}</span>
+            <div className="chatgpt-thinking-row is-streaming-foot" role="status">
+              <span className="chatgpt-thinking-orb" aria-hidden />
+              <span className="chatgpt-thinking-shimmer">{thinkingLabel}</span>
             </div>
           ) : null}
         </div>
@@ -169,8 +151,6 @@ export const Bubble = memo(function Bubble({
         onClose={() => setLightboxIndex(null)}
       />
 
-      {streaming && !isThinking ? <span className="stream-caret" aria-hidden /> : null}
-
       {!streaming && message.upgradeReason ? (
         <div className="message-upgrade-cta">
           <button
@@ -184,54 +164,32 @@ export const Bubble = memo(function Bubble({
         </div>
       ) : null}
 
-      {!streaming && content.trim().length > 0 ? (
+      {!streaming && (content.trim().length > 0 || hasCodeSteps) ? (
         <div className={`message-tools ${isAdmin ? 'is-admin' : ''}`}>
-          <button type="button" className="tool-btn" onClick={handleCopy} title="Copy message text">
-            {copied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
-            <span>{copied ? 'Copied' : 'Copy'}</span>
-          </button>
-          <button
-            type="button"
-            className="tool-btn"
-            onClick={handleSaveToNotes}
-            title="Save insight to Studio Notes"
-          >
-            {savedNote ? <CheckIcon size={13} /> : <FileIcon size={13} />}
-            <span>{savedNote ? 'Saved to Notes' : 'Save to Notes'}</span>
-          </button>
-          <button
-            type="button"
-            className="tool-btn"
-            onClick={handleExportPdf}
-            disabled={exportingFormat !== null}
-            title="Download this executive report with tables and charts as a PDF"
-          >
-            <DownloadIcon size={13} />
-            <span>{exportingFormat === 'pdf' ? 'PDF…' : 'PDF'}</span>
-          </button>
-          <button
-            type="button"
-            className="tool-btn"
-            onClick={handleExportDocx}
-            disabled={exportingFormat !== null}
-            title="Download this executive report with editable tables and charts as a Word document (.docx)"
-          >
-            <DownloadIcon size={13} />
-            <span>{exportingFormat === 'docx' ? 'Word…' : 'Word'}</span>
-          </button>
-          {isAdmin ? (
-            <Publish
+          <div className="message-tools-meta">
+            {isAdmin ? (
+              <Publish
+                message={message}
+                datasetName={datasetName}
+                onCustomize={() => setComposing(true)}
+              />
+            ) : null}
+            {message.usage ? (
+              <span className="message-time">
+                {formatCompact(message.usage.inputTokens + message.usage.outputTokens)} tokens
+              </span>
+            ) : null}
+            <time className="message-time">{formatTime(message.createdAt)}</time>
+          </div>
+          <div className="message-tools-right">
+            <GlobalActionsDropdown
+              variant="response"
               message={message}
               datasetName={datasetName}
-              onCustomize={() => setComposing(true)}
+              onCopyResponse={handleCopy}
+              onSaveToNotes={handleSaveToNotes}
             />
-          ) : null}
-          {message.usage ? (
-            <span className="message-time">
-              {formatCompact(message.usage.inputTokens + message.usage.outputTokens)} tokens
-            </span>
-          ) : null}
-          <time className="message-time">{formatTime(message.createdAt)}</time>
+          </div>
         </div>
       ) : null}
 

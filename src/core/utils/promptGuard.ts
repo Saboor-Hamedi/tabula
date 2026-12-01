@@ -14,8 +14,84 @@ const INVISIBLE_CONTROL_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200
 const DANGEROUS_SCHEME_OR_XSS_RE =
   /(?:javascript:|vbscript:|file:\/\/|data:text\/html|<\s*\/?\s*(?:script|iframe|object|embed|svg|img|link|meta)\b|on(?:error|load|click|mouseover|focus)\s*=|\beval\s*\(|document\.cookie|window\.location)/i
 
-const EXTERNAL_OR_INTERNAL_URL_RE =
-  /(?:https?:\/\/[^\s]+|\bwww\.[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s]*)?|\b(?:127\.0\.0\.1|169\.254\.169\.254|0\.0\.0\.0|localhost)(?::\d+)?(?:\/[^\s]*)?)/i
+const INTERNAL_HOST_OR_IP_RE =
+  /\b(?:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|0\.0\.0\.0|localhost)(?::\d+)?(?:\/[^\s]*)?/i
+
+const PUBLIC_URL_CANDIDATE_RE =
+  /(?:https?:\/\/[^\s<>"'`]+|\bwww\.[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s<>"'`]*)?)/gi
+
+const MAX_URLS_PER_PROMPT = 5
+
+function isBlockedHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (!host || !host.includes('.')) return true
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal') ||
+    host === 'metadata.google.internal'
+  ) {
+    return true
+  }
+  // Reject IPv4 literals pointing to private, loopback, link-local, or reserved ranges
+  const ipv4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host)
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])]
+    if (a === 0 || a === 10 || a === 127 || a >= 224) return true
+    if (a === 169 && b === 254) return true
+    if (a === 172 && b >= 16 && b <= 31) return true
+    if (a === 192 && b === 168) return true
+    if (a === 100 && b >= 64 && b <= 127) return true
+  }
+  // Reject IPv6 loopback / unique-local / link-local
+  if (host.includes(':')) {
+    if (host === '::1' || host === '::' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe8') || host.startsWith('fe9') || host.startsWith('fea') || host.startsWith('feb')) {
+      return true
+    }
+  }
+  return false
+}
+
+/**
+ * Validates any pasted website URLs in a user prompt.
+ * Public HTTP(S) websites are allowed for scraping/benchmarking; internal/SSRF
+ * targets, private IPs, embedded credentials, and malformed URLs are blocked.
+ */
+export function validatePromptUrls(text: string): string | null {
+  if (INTERNAL_HOST_OR_IP_RE.test(text)) {
+    return 'Localhost and private/internal network links are not allowed.'
+  }
+
+  const matches = text.match(PUBLIC_URL_CANDIDATE_RE)
+  if (!matches || matches.length === 0) return null
+
+  if (matches.length > MAX_URLS_PER_PROMPT) {
+    return `Please include at most ${MAX_URLS_PER_PROMPT} website URLs per message.`
+  }
+
+  for (const raw of matches) {
+    const cleaned = raw.replace(/[),.;!?]+$/, '')
+    const normalized = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`
+    let parsed: URL
+    try {
+      parsed = new URL(normalized)
+    } catch {
+      return `Invalid website URL: "${cleaned}". Please paste a valid public https:// link.`
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return 'Only public http:// and https:// website links are allowed.'
+    }
+    if (parsed.username || parsed.password) {
+      return 'Website URLs containing embedded credentials are not allowed.'
+    }
+    if (isBlockedHostname(parsed.hostname)) {
+      return `Website "${parsed.hostname}" is not a valid public domain.`
+    }
+  }
+
+  return null
+}
 
 export function stripUnsafeControls(text: string): string {
   return text.replace(INVISIBLE_CONTROL_RE, '')
@@ -105,12 +181,13 @@ export function validateUserPrompt(raw: string): PromptValidationResult {
     }
   }
 
-  if (EXTERNAL_OR_INTERNAL_URL_RE.test(sanitized)) {
+  const urlError = validatePromptUrls(sanitized)
+  if (urlError) {
     return {
       ok: false,
       sanitized,
       wordCount,
-      error: 'Web links are not allowed in questions. Please describe what you want to analyze in plain text.',
+      error: urlError,
     }
   }
 

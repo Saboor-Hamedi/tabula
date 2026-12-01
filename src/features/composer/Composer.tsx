@@ -6,6 +6,7 @@ import {
   humanizeColumn,
 } from '../../core/agent/suggestions'
 import { openPricingModal, useUsageStatus } from '../../core/supabase/usage'
+import { formatCount } from '../../core/utils/format'
 import { validateUserPrompt } from '../../core/utils/promptGuard'
 import {
   ActivityIcon,
@@ -27,9 +28,9 @@ import { useComposerDraft } from './useComposerDraft'
  * columns and loaded workspace files, plus a sleek elevated prompt input.
  */
 
-export function Composer() {
-  const { activeSession, sessions, digest, isStreaming, dbReady } = useSessionState()
-  const { sendMessage, stopStreaming } = useSessionActions()
+export function Composer({ centered = false }: { centered?: boolean } = {}) {
+  const { activeSession, sessions, digest, isStreaming, upload } = useSessionState()
+  const { sendMessage, stopStreaming, openSpreadsheet } = useSessionActions()
   const { usage } = useUsageStatus()
   const [value, setValue] = useComposerDraft()
 
@@ -51,10 +52,11 @@ export function Composer() {
         ? 'guest-limit'
         : 'quota-exceeded'
       : null
-  const disabled = !activeSession || !dbReady || isSuspended || blockedReason !== null
+  const disabled = isSuspended || blockedReason !== null
 
   const quickChips = useMemo(() => {
-    if (!activeSession) return []
+    // No auto-suggestions on the initial centered welcome composer when there is no data or chat yet
+    if (!activeSession || centered) return []
     const primaryTable = activeSession.primaryTable || activeSession.tables?.[0]?.name || 'dataset'
     const digestTable =
       digest?.tables?.find((t) => t.name === primaryTable) || digest?.tables?.[0]
@@ -127,13 +129,13 @@ export function Composer() {
 
     chips.push({
       icon: FileIcon,
-      label: 'Executive Summary',
+      label: 'Write Full Report',
       prompt:
-        'Generate a concise executive summary with the main headline finding, a key comparison chart, and top takeaways.',
+        'Analyze this dataset thoroughly and write a comprehensive, full-fledged analytical report with an executive summary, key performance breakdowns vs. benchmarks, top and bottom performers, a comparison chart, and actionable recommendations.',
     })
 
     return chips.slice(0, 4)
-  }, [activeSession, digest, sessions.length])
+  }, [activeSession, centered, digest, sessions.length])
 
   const handleSubmit = () => {
     if (isSuspended) return
@@ -147,9 +149,26 @@ export function Composer() {
     void sendMessage(check.sanitized)
   }
 
+  const isUploadingFile = upload.phase === 'reading' || upload.phase === 'ingesting'
+  const attachedRows = useMemo(
+    () =>
+      (activeSession?.tables ?? []).reduce((sum, table) => sum + (table?.rowCount ?? 0), 0),
+    [activeSession?.tables],
+  )
+  const hasAttachedFile = Boolean(activeSession && (activeSession.tables?.length ?? 0) > 0)
+
   return (
-    <div className="composer">
+    <div className={`composer ${centered ? 'is-centered' : ''}`}>
       <div className="composer-inner">
+        {centered ? (
+          <div className="composer-gemini-welcome">
+            <h1 className="composer-gemini-title">Turn your data into your next growth move.</h1>
+            <p className="composer-gemini-sub">
+              Drop any CSV or Excel workbook, ask about live market trends, or paste a competitor website URL to analyze.
+            </p>
+          </div>
+        ) : null}
+
         {isSuspended ? (
           <div className="composer-trial-bar" role="status">
             <span className="composer-trial-bar-left">
@@ -181,7 +200,7 @@ export function Composer() {
           </div>
         ) : null}
 
-        {activeSession && quickChips.length > 0 ? (
+        {quickChips.length > 0 ? (
           <div className="composer-chips">
             {quickChips.map((chip) => {
               const Icon = chip.icon || SparklesIcon
@@ -202,6 +221,49 @@ export function Composer() {
           </div>
         ) : null}
 
+        {isUploadingFile ? (
+          <div className="composer-upload-pill" role="status" aria-live="polite">
+            <span className="spinner spinner-small" aria-hidden />
+            <span className="composer-upload-pill-name">
+              {upload.fileName || 'Attaching file…'}
+            </span>
+            <span className="composer-upload-pill-msg">{upload.message}</span>
+          </div>
+        ) : hasAttachedFile && activeSession && !centered ? (
+          <div className="composer-attached-row">
+            {activeSession.tables.slice(0, 4).map((table) => (
+              <button
+                key={table.name}
+                type="button"
+                className="composer-attached-file"
+                onClick={() =>
+                  openSpreadsheet({
+                    kind: 'session',
+                    title: activeSession.fileName,
+                    schemaName: activeSession.schemaName,
+                    tables: activeSession.tables,
+                    initialTableName: table.name,
+                  })
+                }
+                title={`Open ${table.name} in Excel view`}
+              >
+                <TableIcon size={12} />
+                <span className="composer-attached-name">
+                  {activeSession.tables.length === 1 ? activeSession.fileName : table.name}
+                </span>
+                <span className="composer-attached-meta">
+                  {formatCount(table.rowCount)} rows
+                </span>
+              </button>
+            ))}
+            {activeSession.tables.length > 4 ? (
+              <span className="composer-attached-meta">
+                +{activeSession.tables.length - 4} more ({formatCount(attachedRows)} total rows)
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
         <Input
           value={value}
           onChange={setValue}
@@ -214,11 +276,9 @@ export function Composer() {
               ? 'Trial tokens finished — upgrade to Lumina Tabula Pro to continue…'
               : blockedReason === 'trial-expired'
                 ? 'Trial ended — upgrade to Lumina Tabula Pro to ask questions…'
-                : !activeSession
-                  ? 'Upload a file to begin…'
-                  : !dbReady
-                    ? 'Initializing analysis engine…'
-                    : 'Ask a question about your data, request a chart, or compare groups…'
+                : !hasAttachedFile
+                  ? 'Ask a question, paste a website URL to scrape, or drop a CSV / Excel file…'
+                  : 'Ask about your data, compare with live market trends, or drop another file…'
           }
         />
       </div>

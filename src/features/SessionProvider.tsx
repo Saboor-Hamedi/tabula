@@ -33,6 +33,8 @@ import {
   buildLocalSuggestions,
 } from "../core/agent/suggestions";
 import { runAgentTurn, stripLeadingPreamble } from "../core/agent/runAgentTurn";
+import { generateSmartSessionTitle, isGenericSessionTitle } from "../core/agent/sessionNaming";
+import type { SaveDatasetReceipt, SaveDatasetRequest } from "../core/agent/datasetTools";
 import { buildTraceExport, traceExportFileName } from "../core/agent/trace";
 import {
   editFigure as editFigureContent,
@@ -70,6 +72,7 @@ import {
 import {
   clearWorkspaceCache,
   readWorkspaceCache,
+  saveWorkspaceCache,
   type WorkspaceCache,
 } from "../core/storage/workspaceCache";
 import { downloadFile } from "../core/storage/fileAccess";
@@ -148,6 +151,7 @@ export {
 };
 
 const IDLE_UPLOAD: UploadState = { phase: "idle", fileName: null, message: "" };
+const GENERAL_CHAT_SESSION_ID = "__general__";
 
 function createId(): string {
   if (
@@ -207,6 +211,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     for (const session of cachedSessions) {
       messages[session.id] = normalizeMessages(
         cached?.messagesBySession?.[session.id],
+      );
+    }
+    if (Array.isArray(cached?.messagesBySession?.[GENERAL_CHAT_SESSION_ID])) {
+      messages[GENERAL_CHAT_SESSION_ID] = normalizeMessages(
+        cached?.messagesBySession?.[GENERAL_CHAT_SESSION_ID],
       );
     }
     return messages;
@@ -280,6 +289,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [notesVersion, setNotesVersion] = useState(0);
 
   useEffect(() => {
+    void refreshUsage();
     return subscribePythonStatus(setPythonStatus);
   }, []);
 
@@ -305,11 +315,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .then((result) => {
         if (!active) return;
         dbHandleRef.current = hasDuckDBHandle() ? result.handle : null;
-        setSessions(result.sessions);
-        setMessagesBySession(result.messagesBySession);
-        setTracesBySession(result.tracesBySession);
-        setDigestBySession(result.digestBySession);
-        setActiveSessionId(result.activeSessionId);
+        setSessions((previous) => {
+          const seen = new Set(result.sessions.map((s) => s.id));
+          const freshInMemory = previous.filter((s) => s.id && !seen.has(s.id));
+          return [...freshInMemory, ...result.sessions];
+        });
+        setMessagesBySession((previous) => ({
+          ...result.messagesBySession,
+          ...Object.fromEntries(
+            Object.entries(previous).filter(([, list]) => Array.isArray(list) && list.length > 0),
+          ),
+        }));
+        setTracesBySession((previous) => ({
+          ...result.tracesBySession,
+          ...previous,
+        }));
+        setDigestBySession((previous) => ({
+          ...result.digestBySession,
+          ...previous,
+        }));
+        setActiveSessionId((previous) => previous ?? result.activeSessionId);
         setDbReady(true);
         setDbError(null);
         persistReadyRef.current = true;
@@ -328,15 +353,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () => sessions.find((session) => session.id === activeSessionId) ?? null,
     [sessions, activeSessionId],
   );
+  const activeSessionRef = useRef<Session | null>(activeSession);
+  activeSessionRef.current = activeSession;
+
+  const currentChatKey = activeSessionId ?? GENERAL_CHAT_SESSION_ID;
 
   const messages = useMemo(
-    () => (activeSessionId ? (messagesBySession[activeSessionId] ?? []) : []),
-    [activeSessionId, messagesBySession],
+    () => messagesBySession[currentChatKey] ?? [],
+    [currentChatKey, messagesBySession],
   );
 
   const traces = useMemo(
-    () => (activeSessionId ? (tracesBySession[activeSessionId] ?? []) : []),
-    [activeSessionId, tracesBySession],
+    () => tracesBySession[currentChatKey] ?? [],
+    [currentChatKey, tracesBySession],
   );
 
   const digest = useMemo(
@@ -393,7 +422,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       kind: FileKind;
       file: File;
       sessionId: string;
+      schemaName?: string;
       selectedSheets?: string[];
+      existingTableNames?: string[];
     }) => {
       const runIngest = (targetHandle: DuckDBHandle) =>
         params.kind === "csv"
@@ -401,12 +432,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
               handle: targetHandle,
               file: params.file,
               sessionId: params.sessionId,
+              schemaName: params.schemaName,
+              existingTableNames: params.existingTableNames,
             })
           : ingestExcel({
               handle: targetHandle,
               file: params.file,
               sessionId: params.sessionId,
+              schemaName: params.schemaName,
               selectedSheets: params.selectedSheets,
+              existingTableNames: params.existingTableNames,
             });
 
       let handle = await ensureDuckDBHandle();
@@ -495,29 +530,58 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           message: "Preparing your tables…",
         });
 
-        const sessionId = createId();
+        const currentSession = activeSessionRef.current;
+        const attachToCurrentSession = Boolean(currentSession);
+        const sessionId = attachToCurrentSession && currentSession ? currentSession.id : createId();
+        const targetSchemaName =
+          attachToCurrentSession && currentSession
+            ? currentSession.schemaName
+            : buildSchemaName(sessionId);
+        const existingTableNames =
+          attachToCurrentSession && currentSession
+            ? currentSession.tables.map((t) => t.name)
+            : undefined;
         const { result } = await ingestWithWorkerRecovery({
           kind,
           file,
           sessionId,
+          schemaName: targetSchemaName,
           selectedSheets,
+          existingTableNames,
         });
 
         if (result.tables.length === 0) {
           throw new Error("No readable tables were found in this file.");
         }
 
+        const mergedTables = attachToCurrentSession && currentSession
+          ? [
+              ...currentSession.tables.filter(
+                (existing) => !result.tables.some((added) => added.name === existing.name),
+              ),
+              ...result.tables,
+            ]
+          : result.tables;
+
+        const resolvedName =
+          attachToCurrentSession && currentSession && !isGenericSessionTitle(currentSession.fileName)
+            ? currentSession.fileName
+            : file.name;
         const session: Session = {
           id: sessionId,
-          fileName: file.name,
+          fileName: resolvedName,
           fileType: kind,
-          fileSize: file.size,
-          uploadedAt: Date.now(),
-          schemaName: buildSchemaName(sessionId),
-          tables: result.tables,
-          primaryTable: result.primaryTable,
+          fileSize:
+            attachToCurrentSession && currentSession
+              ? (currentSession.fileSize || 0) + file.size
+              : file.size,
+          uploadedAt: attachToCurrentSession && currentSession ? currentSession.uploadedAt : Date.now(),
+          schemaName: targetSchemaName,
+          tables: mergedTables,
+          primaryTable: result.primaryTable ?? currentSession?.primaryTable ?? mergedTables[0]?.name ?? null,
           selectedSheets,
         };
+        activeSessionRef.current = session;
 
         fileCacheRef.current.set(sessionId, file);
         registerSession(session);
@@ -530,32 +594,59 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         });
         const nextDigest = await refreshDigest(session);
 
-        setSessions((previous) => [session, ...previous]);
+        const existingMsgs = attachToCurrentSession ? (messagesBySession[sessionId] ?? []) : [];
+        const existingTraces = attachToCurrentSession ? (tracesBySession[sessionId] ?? []) : [];
+
+        await Promise.all([
+          saveSessionFile(sessionId, file, workspaceScope),
+          savePersistedSession(
+            {
+              id: sessionId,
+              session,
+              messages: existingMsgs,
+              traces: existingTraces,
+              digest: nextDigest ?? undefined,
+              updatedAt: Date.now(),
+            },
+            workspaceScope,
+          ),
+          saveActiveSessionId(sessionId, workspaceScope),
+        ]);
+        setSessions((previous) => {
+          const nextSessions = attachToCurrentSession
+            ? previous.map((s) => (s.id === sessionId ? session : s))
+            : [session, ...previous];
+          saveWorkspaceCache(
+            {
+              sessions: nextSessions,
+              activeSessionId: sessionId,
+              messagesBySession: attachToCurrentSession
+                ? messagesBySession
+                : { ...messagesBySession, [sessionId]: [] },
+              digestBySession: nextDigest
+                ? { ...digestBySession, [sessionId]: nextDigest }
+                : digestBySession,
+            },
+            workspaceScope,
+          );
+          return nextSessions;
+        });
         setActiveSessionId(sessionId);
-        setMessagesBySession((previous) => ({
-          ...previous,
-          [sessionId]: [],
-        }));
-        setTracesBySession((previous) => ({ ...previous, [sessionId]: [] }));
+        if (!attachToCurrentSession) {
+          setMessagesBySession((previous) => ({
+            ...previous,
+            [sessionId]: [],
+          }));
+          setTracesBySession((previous) => ({ ...previous, [sessionId]: [] }));
+        }
         recordMetric("lastUploadMs", performance.now() - startedAt);
         updateUploadProgress(queueId, {
           phase: "done",
           fileName: file.name,
-          message: `Loaded ${result.tables.length} table${result.tables.length === 1 ? "" : "s"}.`,
+          message: attachToCurrentSession
+            ? `Attached ${file.name} to current session.`
+            : `Loaded ${result.tables.length} table${result.tables.length === 1 ? "" : "s"}.`,
         });
-
-        await saveSessionFile(sessionId, file, workspaceScope);
-        void savePersistedSession(
-          {
-            id: sessionId,
-            session,
-            messages: [],
-            traces: [],
-            digest: nextDigest ?? undefined,
-            updatedAt: Date.now(),
-          },
-          workspaceScope,
-        ).catch(() => undefined);
       } catch (error) {
         updateUploadProgress(queueId, {
           phase: "error",
@@ -564,7 +655,107 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         });
       }
     },
-    [ingestWithWorkerRecovery, refreshDigest, updateUploadProgress, workspaceScope],
+    [
+      activeSession,
+      digestBySession,
+      ingestWithWorkerRecovery,
+      messagesBySession,
+      refreshDigest,
+      tracesBySession,
+      updateUploadProgress,
+      workspaceScope,
+    ],
+  );
+
+  const saveGeneratedDataset = useCallback(
+    async (request: SaveDatasetRequest): Promise<SaveDatasetReceipt> => {
+      const file = new File([request.csvContent], request.fileName, {
+        type: "text/csv;charset=utf-8",
+      });
+      const newSessionId = createId();
+      const { result } = await ingestWithWorkerRecovery({
+        kind: "csv",
+        file,
+        sessionId: newSessionId,
+      });
+
+      if (result.tables.length === 0) {
+        throw new Error("Could not create a DuckDB table from the generated dataset.");
+      }
+
+      const schemaName = buildSchemaName(newSessionId);
+      const tableName = result.primaryTable ?? result.tables[0].name;
+      const newSession: Session = {
+        id: newSessionId,
+        fileName: file.name,
+        fileType: "csv",
+        fileSize: file.size,
+        uploadedAt: Date.now(),
+        schemaName,
+        tables: result.tables,
+        primaryTable: tableName,
+      };
+
+      fileCacheRef.current.set(newSessionId, file);
+      registerSession(newSession);
+
+      const nextDigest = await refreshDigest(newSession);
+      await Promise.all([
+        saveSessionFile(newSessionId, file, workspaceScope),
+        savePersistedSession(
+          {
+            id: newSessionId,
+            session: newSession,
+            messages: [],
+            traces: [],
+            digest: nextDigest ?? undefined,
+            updatedAt: Date.now(),
+          },
+          workspaceScope,
+        ),
+      ]);
+
+      setSessions((previous) => {
+        const nextSessions = [newSession, ...previous];
+        saveWorkspaceCache(
+          {
+            sessions: nextSessions,
+            activeSessionId: activeSessionId ?? newSessionId,
+            messagesBySession,
+            digestBySession: nextDigest
+              ? { ...digestBySession, [newSessionId]: nextDigest }
+              : digestBySession,
+          },
+          workspaceScope,
+        );
+        return nextSessions;
+      });
+      setMessagesBySession((previous) => ({
+        ...previous,
+        [newSessionId]: previous[newSessionId] ?? [],
+      }));
+      setTracesBySession((previous) => ({
+        ...previous,
+        [newSessionId]: previous[newSessionId] ?? [],
+      }));
+
+      return {
+        sessionId: newSessionId,
+        fileName: file.name,
+        schemaName,
+        tableName,
+        rowCount: result.tables[0]?.rowCount ?? request.rowCount,
+        columnCount: result.tables[0]?.columnCount ?? request.columns.length,
+      };
+    },
+    [
+      activeSessionId,
+      digestBySession,
+      ingestWithWorkerRecovery,
+      messagesBySession,
+      refreshDigest,
+      workspaceScope,
+    ],
   );
 
   const processQueuedFile = useCallback(
@@ -822,6 +1013,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [activeSession, ingestWithWorkerRecovery, refreshDigest, refreshSuggestions, workspaceScope],
   );
 
+  const newChat = useCallback(() => {
+    clearPythonResult();
+    setActiveSessionId(null);
+    void saveActiveSessionId(null, workspaceScope).catch(() => undefined);
+  }, [clearPythonResult, workspaceScope]);
+
+  const attachSessionFile = useCallback(
+    async (sourceSessionId: string) => {
+      if (!sourceSessionId || sourceSessionId === activeSessionId) return;
+      const source = sessions.find((s) => s.id === sourceSessionId);
+      if (!source || source.fileType === "chat") return;
+      const cachedFile =
+        fileCacheRef.current.get(sourceSessionId) ??
+        (await loadSessionFile(sourceSessionId, workspaceScope));
+      if (!cachedFile) return;
+      await startUpload(cachedFile, source.fileType, source.selectedSheets);
+    },
+    [activeSessionId, sessions, startUpload, workspaceScope],
+  );
+
   const selectSession = useCallback(
     (sessionId: string) => {
       if (sessionId !== activeSessionId) {
@@ -829,8 +1040,37 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       setActiveSessionId(sessionId);
       void saveActiveSessionId(sessionId, workspaceScope).catch(() => undefined);
+
+      // Lazily hydrate older file sessions into DuckDB on selection so startup
+      // stays instant even with thousands of stored sessions.
+      const target = sessions.find((s) => s.id === sessionId);
+      if (target && target.fileType !== "chat" && !fileCacheRef.current.has(sessionId)) {
+        void (async () => {
+          const file = await loadSessionFile(sessionId, workspaceScope);
+          if (!file) return;
+          fileCacheRef.current.set(sessionId, file);
+          try {
+            await ingestWithWorkerRecovery({
+              kind: target.fileType,
+              file,
+              sessionId: target.id,
+              selectedSheets: target.selectedSheets,
+            });
+            await refreshDigest(target);
+          } catch {
+            // Keep transcript accessible even if file cannot be re-ingested.
+          }
+        })();
+      }
     },
-    [activeSessionId, clearPythonResult, workspaceScope],
+    [
+      activeSessionId,
+      clearPythonResult,
+      ingestWithWorkerRecovery,
+      refreshDigest,
+      sessions,
+      workspaceScope,
+    ],
   );
 
   const deleteSession = useCallback(
@@ -851,23 +1091,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
       unregisterSession(sessionId);
       fileCacheRef.current.delete(sessionId);
-      void deletePersistedSession(sessionId, workspaceScope).catch(() => undefined);
+      await deletePersistedSession(sessionId, workspaceScope).catch(() => undefined);
 
-      setMessagesBySession((previous) => {
-        const next = { ...previous };
-        delete next[sessionId];
-        return next;
-      });
+      const nextMessages = { ...messagesBySession };
+      delete nextMessages[sessionId];
+      const nextDigests = { ...digestBySession };
+      delete nextDigests[sessionId];
+
+      setMessagesBySession(nextMessages);
       setTracesBySession((previous) => {
         const next = { ...previous };
         delete next[sessionId];
         return next;
       });
-      setDigestBySession((previous) => {
-        const next = { ...previous };
-        delete next[sessionId];
-        return next;
-      });
+      setDigestBySession(nextDigests);
 
       if (target && dbHandleRef.current) {
         try {
@@ -889,24 +1126,64 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setIsStreaming(false);
         setStreamingSessionId(null);
         streamingSessionRef.current = null;
-        setPanelOpenState(false);
         dbHandleRef.current = null;
         setDbReady(false);
         clearWorkspaceCache(workspaceScope);
-        void clearPersistedWorkspace(workspaceScope).catch(() => undefined);
+        await clearPersistedWorkspace(workspaceScope).catch(() => undefined);
         await closeDuckDB();
         return;
       }
 
       const nextActiveId =
         activeSessionId === sessionId ? remaining[0].id : activeSessionId;
+      saveWorkspaceCache(
+        {
+          sessions: remaining,
+          activeSessionId: nextActiveId,
+          messagesBySession: nextMessages,
+          digestBySession: nextDigests,
+        },
+        workspaceScope,
+      );
       setSessions(remaining);
       setActiveSessionId(nextActiveId);
-      if (nextActiveId)
-        void saveActiveSessionId(nextActiveId, workspaceScope).catch(() => undefined);
+      if (nextActiveId) {
+        await saveActiveSessionId(nextActiveId, workspaceScope).catch(() => undefined);
+      }
     },
-    [activeSessionId, clearPythonResult, notesStorageKey, sessions, workspaceScope],
+    [
+      activeSessionId,
+      clearPythonResult,
+      digestBySession,
+      messagesBySession,
+      notesStorageKey,
+      sessions,
+      workspaceScope,
+    ],
   );
+
+  const clearAllLocalData = useCallback(async () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    clearPythonResult();
+    clearBoardNotes(notesStorageKey);
+    setNotesVersion((v) => v + 1);
+    clearSessionRegistry();
+    fileCacheRef.current.clear();
+    setSessions([]);
+    setActiveSessionId(null);
+    setMessagesBySession({});
+    setTracesBySession({});
+    setDigestBySession({});
+    setIsStreaming(false);
+    setStreamingSessionId(null);
+    streamingSessionRef.current = null;
+    dbHandleRef.current = null;
+    setDbReady(false);
+    clearWorkspaceCache(workspaceScope);
+    await clearPersistedWorkspace(workspaceScope).catch(() => undefined);
+    await closeDuckDB();
+  }, [clearPythonResult, notesStorageKey, workspaceScope]);
 
   const sendMessage = useCallback(
     async (rawText: string, options?: { hiddenContext?: string }) => {
@@ -923,10 +1200,56 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const session = activeSession;
-      if (!session) return;
+      if (isStreaming) return;
 
-      if (isStreaming || !dbHandleRef.current) return;
+      // Auto-create a ChatGPT-style persisted session with smart naming on first message,
+      // or upgrade a generic greeting title ("New Conversation") on the next real topic.
+      let session = activeSession;
+      if (!session) {
+        const newId = createId();
+        const smartTitle = generateSmartSessionTitle(text);
+        session = {
+          id: newId,
+          fileName: smartTitle,
+          fileType: "chat",
+          fileSize: 0,
+          uploadedAt: Date.now(),
+          schemaName: buildSchemaName(newId),
+          tables: [],
+          primaryTable: null,
+        };
+        registerSession(session);
+        const createdSession = session;
+        setSessions((previous) => [createdSession, ...previous]);
+        setActiveSessionId(newId);
+        void Promise.all([
+          savePersistedSession(
+            {
+              id: newId,
+              session: createdSession,
+              messages: [],
+              traces: [],
+              updatedAt: Date.now(),
+            },
+            workspaceScope,
+          ),
+          saveActiveSessionId(newId, workspaceScope),
+        ]).catch(() => undefined);
+      } else if (session.fileType === "chat" && isGenericSessionTitle(session.fileName)) {
+        const upgraded = generateSmartSessionTitle(text);
+        if (!isGenericSessionTitle(upgraded)) {
+          const renamed = { ...session, fileName: upgraded };
+          session = renamed;
+          setSessions((previous) =>
+            previous.map((s) => (s.id === renamed.id ? renamed : s)),
+          );
+        }
+      }
+
+      const hasUploadedData = Boolean(session && session.tables.length > 0);
+      if (hasUploadedData && !dbHandleRef.current) {
+        await ensureDuckDBHandle().catch(() => null);
+      }
 
       const sessionId = session.id;
       const history = messagesBySession[sessionId] ?? [];
@@ -1014,6 +1337,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           signal: controller.signal,
           onDelta: scheduleDelta,
           onTrace: (entry) => upsertTrace(sessionId, entry),
+          onSaveDataset: saveGeneratedDataset,
           onCodeStep: (step) => {
             const existingIdx = turnCodeSteps.findIndex(
               (s) =>
@@ -1073,13 +1397,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         });
 
         // Follow-ups are derived from the question, the answer, and the data.
-        void refreshSuggestions(
-          session,
-          assistantId,
-          digestBySession[sessionId] ?? null,
-          text,
-          result.text,
-        ).catch(() => undefined);
+        if (hasUploadedData) {
+          void refreshSuggestions(
+            session,
+            assistantId,
+            digestBySession[sessionId] ?? null,
+            text,
+            result.text,
+          ).catch(() => undefined);
+        }
       } catch (error) {
         flushPendingDelta();
         if (controller.signal.aborted) {
@@ -1212,8 +1538,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
 
   const clearChat = useCallback(async () => {
-    if (!activeSession) return;
-    const sessionId = activeSession.id;
+    const sessionId = activeSession?.id ?? GENERAL_CHAT_SESSION_ID;
     abortRef.current?.abort();
     abortRef.current = null;
     setMessagesBySession((previous) => ({
@@ -1227,17 +1552,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     clearPythonResult();
     clearBoardNotes(notesStorageKey);
     setNotesVersion((v) => v + 1);
-    void savePersistedSession(
-      {
-        id: sessionId,
-        session: activeSession,
-        messages: [],
-        traces: [],
-        digest: digestBySession[sessionId] ?? undefined,
-        updatedAt: Date.now(),
-      },
-      workspaceScope,
-    ).catch(() => undefined);
+    if (activeSession) {
+      void savePersistedSession(
+        {
+          id: sessionId,
+          session: activeSession,
+          messages: [],
+          traces: [],
+          digest: digestBySession[sessionId] ?? undefined,
+          updatedAt: Date.now(),
+        },
+        workspaceScope,
+      ).catch(() => undefined);
+    }
   }, [activeSession, clearPythonResult, digestBySession, notesStorageKey, workspaceScope]);
 
   const requestClearChat = useCallback(() => {
@@ -1655,8 +1982,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () => ({
       uploadFile,
       uploadFiles,
+      attachSessionFile,
+      newChat,
       selectSession,
       deleteSession,
+      clearAllLocalData,
       sendMessage,
       stopStreaming,
       openSettings,
@@ -1693,6 +2023,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       cancelClearChat,
       cancelSheetSelection,
       clearChat,
+      clearAllLocalData,
       clearPythonResult,
       closeSpreadsheet,
       confirmClearChat,
@@ -1705,6 +2036,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       editFigure,
       exportTrace,
       exportTranscript,
+      attachSessionFile,
+      newChat,
       renameSession,
       replaceActiveFile,
       openActiveFile,

@@ -30,9 +30,16 @@ import {
   summarizeToolResult,
   truncateDetail,
 } from './trace'
+import {
+  runSaveDatasetTool,
+  type SaveDatasetReceipt,
+  type SaveDatasetRequest,
+} from './datasetTools'
+import { runScrapeWebsiteTool, runSearchWebTool } from './webTools'
 
 export interface ToolContext {
-  handle: DuckDBHandle
+  handle?: DuckDBHandle | null
+  hasData?: boolean
   sessionId: string
   schemaName: string
   primaryTable?: string
@@ -42,6 +49,7 @@ export interface ToolContext {
   onTrace: (entry: ToolTraceEntry) => void
   onPythonResult?: (result: PythonExecutionResult) => void
   onCodeStep?: (step: ExecutedCodeStep) => void
+  onSaveDataset?: (request: SaveDatasetRequest) => Promise<SaveDatasetReceipt>
 }
 
 interface ResolvedTableTarget {
@@ -158,6 +166,9 @@ async function inspectSchema(
   args: Record<string, unknown>,
   context: ToolContext,
 ): Promise<ToolResultPayload> {
+  if (!context.handle) {
+    return { error: 'No dataset is loaded yet. Ask the user to upload a CSV or XLSX file.' }
+  }
   const requestedTable = readString(args, 'table')
   const cacheKey = `${context.schemaName}:${requestedTable?.toLowerCase() ?? '*'}`
   const cached = schemaCache.get(cacheKey)
@@ -234,6 +245,9 @@ async function runSql(
   context: ToolContext,
   stepId: string,
 ): Promise<ToolResultPayload> {
+  if (!context.handle) {
+    return { error: 'No dataset is loaded yet. Ask the user to upload a CSV or XLSX file.' }
+  }
   const rawSql = readString(args, 'sql')
   if (!rawSql) {
     return { error: 'The "sql" argument is required and must be a non-empty string.' }
@@ -270,7 +284,7 @@ async function runSql(
   const explicitLimit = limitMatch ? parseInt(limitMatch[1], 10) : undefined
   const effectiveMaxRows = explicitLimit && explicitLimit > 0
     ? Math.min(explicitLimit, MAX_RESULT_ROWS)
-    : 50
+    : 100
 
   const result = await runSQL({
     handle: context.handle,
@@ -474,11 +488,19 @@ export async function executeTool(
       result = await inspectSchema(args, context)
     } else if (toolName === 'run_sql') {
       result = await runSql(args, context, traceId)
+    } else if (toolName === 'search_web') {
+      result = await runSearchWebTool(args)
+    } else if (toolName === 'scrape_website') {
+      result = await runScrapeWebsiteTool(args)
+    } else if (toolName === 'save_dataset') {
+      result = await runSaveDatasetTool(args, context.onSaveDataset)
     } else {
       result = await runPythonTool(args, context, traceId)
     }
 
-    if (result.error && !result.availableTables) {
+    const isExternalTool =
+      toolName === 'search_web' || toolName === 'scrape_website' || toolName === 'save_dataset'
+    if (result.error && !result.availableTables && !isExternalTool) {
       result = { ...result, ...buildErrorContext(context) }
     }
 

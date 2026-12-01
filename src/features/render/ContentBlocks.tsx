@@ -1,6 +1,6 @@
 import { memo } from 'react'
 import type { FigureChanges } from '../../core/parsing/editFigure'
-import type { ContentBlock, ExecutedCodeStep, ExecutedCodeTable } from '../../core/types'
+import type { ContentBlock, ExecutedCodeStep } from '../../core/types'
 import { ChartBlock } from './ChartBlock'
 import { CodeBlock } from './CodeBlock'
 import { DataTable } from './DataTable'
@@ -39,16 +39,6 @@ function stripRedundantCodeFencesFromProse(markdown: string): string {
     .replace(/```(?:python|py|sql|duckdb|summary|text|markdown)?\b[\s\S]*?(?:```|$)/gi, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
-}
-
-function tablesOverlap(a: ExecutedCodeTable, b: { headers: string[]; rows: string[][] }): boolean {
-  if (a.headers.length === 0 || b.headers.length === 0) return false
-  if (a.headers.length === b.headers.length) return true
-  const setA = new Set(a.headers.map((h) => h.trim().toLowerCase().replace(/[_-]/g, ' ')))
-  const matches = b.headers.filter((h) =>
-    setA.has(h.trim().toLowerCase().replace(/[_-]/g, ' ')),
-  ).length
-  return matches >= Math.max(1, Math.floor(Math.min(a.headers.length, b.headers.length) / 2))
 }
 
 function renderInlinePlot(
@@ -97,73 +87,39 @@ export const ContentBlocks = memo(function ContentBlocks({
     }
   }
 
-  // Absorb standalone GFM tables into code steps so tables display directly under
-  // the code wrapper without duplicate rendering.
-  const absorbedTableBlockIndices = new Set<number>()
-  if (safeSteps.length > 0) {
-    blocks.forEach((block, idx) => {
-      if (block.type !== 'table') return
-      const stepWithoutTable = safeSteps.find((s) => !s.table || s.table.headers.length === 0)
-      if (stepWithoutTable) {
-        stepWithoutTable.table = {
-          headers: block.headers,
-          rows: block.rows,
-          totalRows: block.rows.length,
-          totalCols: block.headers.length,
-        }
-        absorbedTableBlockIndices.add(idx)
-        return
-      }
-      const overlappingStep = safeSteps.find(
-        (s) => s.table && tablesOverlap(s.table, block),
-      )
-      if (overlappingStep && overlappingStep.table) {
-        if (
-          block.rows.length > 0 &&
-          block.rows.length >= overlappingStep.table.rows.length &&
-          block.headers.length === overlappingStep.table.headers.length
-        ) {
-          overlappingStep.table = {
-            headers: block.headers,
-            rows: block.rows,
-            totalRows: overlappingStep.table.totalRows ?? block.rows.length,
-            totalCols: block.headers.length,
-          }
-        }
-        absorbedTableBlockIndices.add(idx)
-      }
-    })
-  }
+  // If the assistant wrote inline markdown tables inside its narrative prose
+  // (e.g. Table 1 -> explanation -> Table 2 -> explanation, like ChatGPT),
+  // keep those inline tables in their exact narrative position and suppress
+  // the raw auto-table under the code wrapper so tables are never bunched at the top or duplicated.
+  const proseHasInlineTables = blocks.some((block) => block.type === 'table')
 
   let figureIndex = 0
   const renderedNodes: React.ReactNode[] = []
 
-  // 1. Render executed SQL & Python code wrappers (collapsed dropdown by default)
-  //    with their figures and tables displayed directly under each code wrapper.
+  // 1. Render executed SQL & Python code wrappers (collapsed dropdown by default).
+  //    When prose already has inline narrative tables, hide the raw table under the code wrapper
+  //    so each table appears right where the assistant explains it in the response flow.
   if (safeSteps.length > 0) {
     safeSteps.forEach((step, sIdx) => {
       renderedNodes.push(
         <CodeBlock
-          key={`step-${step.id || sIdx}`}
+          key={`step-${sIdx}-${step.language}`}
           code={step.code}
           className={`language-${step.language}`}
           purpose={step.purpose}
           status={step.status}
           initialElapsedMs={step.elapsedMs}
-          initialTable={step.table}
+          initialTable={proseHasInlineTables ? undefined : step.table}
           initialImages={step.images}
-          initialStdout={step.stdout}
+          initialStdout={proseHasInlineTables ? undefined : step.stdout}
           defaultCollapsed={true}
         />,
       )
     })
   }
 
-  // 2. Render the prose summary, charts, and any remaining blocks completely outside the code wrapper.
+  // 2. Render the narrative prose, inline tables, and charts in their exact conversational sequence.
   blocks.forEach((block, index) => {
-    if (absorbedTableBlockIndices.has(index)) {
-      return
-    }
 
     const currentFigure =
       block.type === 'mermaid' || block.type === 'chart' ? figureIndex++ : null

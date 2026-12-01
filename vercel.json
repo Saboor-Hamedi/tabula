@@ -32,6 +32,14 @@
       "destination": "/api/lumina-release.mjs"
     },
     {
+      "source": "/api/web/search",
+      "destination": "/api/web-search.mjs"
+    },
+    {
+      "source": "/api/web/scrape",
+      "destination": "/api/web-scrape.mjs"
+    },
+    {
       "source": "/posts/:slug",
       "has": [
         {

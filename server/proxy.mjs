@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, 
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { PassThrough, Readable } from 'node:stream'
+import { scrapeWebsite, searchWeb } from './webIntel.mjs'
 
 const UPSTREAM = 'https://api.deepseek.com'
 const ALLOWED_DEEPSEEK_PATH = '/v1/chat/completions'
@@ -394,7 +395,44 @@ export function computeEntitlement({ isAdmin, profile, subscription }) {
   }
 }
 
+const guestBalancesMemory = new Map()
+const GUEST_TOKEN_ALLOWANCE = 20_000
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 async function verifyCaller(request, config) {
+  const authHeader =
+    typeof request.headers.authorization === 'string' ? request.headers.authorization : ''
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
+  const guestHeader =
+    typeof request.headers['x-tabula-guest-id'] === 'string'
+      ? request.headers['x-tabula-guest-id'].trim()
+      : ''
+  const isAnonToken = Boolean(config.supabaseAnonKey && token === config.supabaseAnonKey)
+
+  if ((!token || token === 'tabula-managed' || token === 'server-proxy' || isAnonToken) && UUID_RE.test(guestHeader)) {
+    const used = guestBalancesMemory.get(guestHeader) ?? 0
+    const remaining = Math.max(0, GUEST_TOKEN_ALLOWANCE - used)
+    return {
+      ok: true,
+      key: `guest:${guestHeader}`,
+      userId: null,
+      guestId: guestHeader,
+      isGuest: true,
+      email: null,
+      isAdmin: false,
+      tier: 'free',
+      status: 'trialing',
+      hasAccess: remaining > 0,
+      trialEndsAt: null,
+      trialDaysRemaining: 7,
+      trialExpired: false,
+      currentPeriodEnd: null,
+      cancelAtPeriodEnd: false,
+      stripeCustomerId: null,
+      guestRemainingTokens: remaining,
+    }
+  }
+
   if (!config.supabaseUrl || !config.supabaseAnonKey || !config.supabaseServiceRoleKey) {
     return {
       ok: false,
@@ -403,11 +441,7 @@ async function verifyCaller(request, config) {
     }
   }
 
-  const authHeader =
-    typeof request.headers.authorization === 'string' ? request.headers.authorization : ''
-  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : ''
-
-  if (!token || token === 'tabula-managed' || token === 'server-proxy') {
+  if (!token || token === 'tabula-managed' || token === 'server-proxy' || isAnonToken) {
     return { ok: false, status: 401, error: 'Sign in to use Tabula AI.' }
   }
 
@@ -912,7 +946,21 @@ async function proxyDeepSeek(request, response, pathname, rootDir) {
     return
   }
 
-  if (!auth.hasAccess) {
+  if (auth.isGuest) {
+    if ((auth.guestRemainingTokens ?? GUEST_TOKEN_ALLOWANCE) <= 0) {
+      sendJson(
+        response,
+        403,
+        {
+          error: 'Your free guest tokens are used up. Sign in or create a free account to continue.',
+          code: 'GUEST_LIMIT_REACHED',
+          tokens_remaining: 0,
+        },
+        request,
+      )
+      return
+    }
+  } else if (!auth.hasAccess) {
     sendJson(
       response,
       402,
@@ -1267,9 +1315,110 @@ async function handleLuminaDonateProxy(request, response, rootDir) {
   }
 }
 
+async function handleWebSearchProxy(request, response, rootDir) {
+  if (request.method !== 'POST') {
+    sendJson(response, 405, { error: 'Method not allowed.' }, request)
+    return
+  }
+
+  const config = getServerConfig(rootDir)
+  const ip = clientIp(request, config)
+  if (!allowRequest(`web-search:${ip}`, Math.max(12, Math.min(config.rateLimit, 40)))) {
+    sendJson(response, 429, { error: 'Too many web search requests. Please wait a moment.' }, request)
+    return
+  }
+
+  const { tooLarge, buffer } = await readBodyBuffer(request, 64 * 1024)
+  if (tooLarge) {
+    sendJson(response, 413, { error: 'Request body too large.' }, request)
+    return
+  }
+
+  let body = {}
+  try {
+    body = JSON.parse(buffer.toString('utf8') || '{}')
+  } catch {
+    sendJson(response, 400, { error: 'Invalid JSON request body.' }, request)
+    return
+  }
+
+  const query = typeof body?.query === 'string' ? body.query.trim() : ''
+  if (!query) {
+    sendJson(response, 400, { error: 'A non-empty "query" string is required.' }, request)
+    return
+  }
+
+  try {
+    const result = await searchWeb({
+      query,
+      mode: body?.mode,
+      region: body?.region,
+      limit: body?.limit,
+    })
+    sendJson(response, 200, result, request)
+  } catch (error) {
+    sendJson(
+      response,
+      502,
+      { error: error instanceof Error ? error.message : 'Web search failed.' },
+      request,
+    )
+  }
+}
+
+async function handleWebScrapeProxy(request, response, rootDir) {
+  if (request.method !== 'POST') {
+    sendJson(response, 405, { error: 'Method not allowed.' }, request)
+    return
+  }
+
+  const config = getServerConfig(rootDir)
+  const ip = clientIp(request, config)
+  if (!allowRequest(`web-scrape:${ip}`, Math.max(10, Math.min(config.rateLimit, 30)))) {
+    sendJson(response, 429, { error: 'Too many website scrape requests. Please wait a moment.' }, request)
+    return
+  }
+
+  const { tooLarge, buffer } = await readBodyBuffer(request, 64 * 1024)
+  if (tooLarge) {
+    sendJson(response, 413, { error: 'Request body too large.' }, request)
+    return
+  }
+
+  let body = {}
+  try {
+    body = JSON.parse(buffer.toString('utf8') || '{}')
+  } catch {
+    sendJson(response, 400, { error: 'Invalid JSON request body.' }, request)
+    return
+  }
+
+  const url = typeof body?.url === 'string' ? body.url.trim() : ''
+  if (!url) {
+    sendJson(response, 400, { error: 'A non-empty "url" string is required.' }, request)
+    return
+  }
+
+  try {
+    const result = await scrapeWebsite({
+      url,
+      focus: typeof body?.focus === 'string' ? body.focus : undefined,
+      maxChars: body?.maxChars,
+    })
+    sendJson(response, 200, result, request)
+  } catch (error) {
+    sendJson(
+      response,
+      400,
+      { error: error instanceof Error ? error.message : 'Website scraping failed.' },
+      request,
+    )
+  }
+}
+
 /**
- * Handles `/api/health`, `/api/usage`, `/api/admin/key*`, `/api/billing/*`, and
- * `/api/deepseek/*` requests in both Node production and Vite dev middleware.
+ * Handles `/api/health`, `/api/usage`, `/api/admin/key*`, `/api/billing/*`,
+ * `/api/web/*`, and `/api/deepseek/*` requests in both Node production and Vite dev middleware.
  */
 export function handleApiRequest(request, response, rootDir = process.cwd()) {
   const pathname = (request.url ?? '').split('?')[0]
@@ -1311,6 +1460,14 @@ export function handleApiRequest(request, response, rootDir = process.cwd()) {
   }
   if (pathname === '/api/lumina-release') {
     void handleLuminaReleaseProxy(request, response)
+    return true
+  }
+  if (pathname === '/api/web/search') {
+    void handleWebSearchProxy(request, response, rootDir)
+    return true
+  }
+  if (pathname === '/api/web/scrape') {
+    void handleWebScrapeProxy(request, response, rootDir)
     return true
   }
   if (pathname.startsWith('/api/deepseek')) {

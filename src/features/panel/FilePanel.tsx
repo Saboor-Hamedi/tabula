@@ -71,6 +71,20 @@ export function FilePanel() {
     )
   }
 
+  const handleGenerateFullReport = () => {
+    if (isStreaming) return
+    void sendMessage(
+      'Analyze this dataset thoroughly and write a comprehensive, full-fledged analytical report with an executive summary, key performance breakdowns vs. benchmarks, top and bottom performers, a comparison chart, and actionable recommendations.',
+    )
+  }
+
+  const handleAnalyzeColumn = (columnName: string) => {
+    if (isStreaming) return
+    void sendMessage(
+      `Analyze the "${columnName}" field in detail: show its distribution, key statistics, top/bottom records, and how it relates to the other metrics in this dataset.`,
+    )
+  }
+
   if (!activeSession) {
     return (
       <div className="panel-empty">
@@ -140,20 +154,32 @@ export function FilePanel() {
               ? `All ${healthMetrics.totalCols} fields are 100% populated.`
               : `${healthMetrics.missingColsCount} of ${healthMetrics.totalCols} fields have missing cells.`}
           </span>
-          <button
-            type="button"
-            className="file-health-clean-btn"
-            onClick={handleCleanData}
-            disabled={isStreaming}
-            title="Automatically clean missing values, duplicates, and formatting"
-          >
-            {healthMetrics.missingColsCount === 0 ? (
-              <CheckIcon size={12} />
-            ) : (
+          <div className="file-health-actions">
+            <button
+              type="button"
+              className="file-health-clean-btn is-primary-report"
+              onClick={handleGenerateFullReport}
+              disabled={isStreaming}
+              title="Have the agent analyze the dataset and write a complete report"
+            >
               <SparklesIcon size={12} />
-            )}
-            <span>Clean & Fix Missing Values</span>
-          </button>
+              <span>Write Full Data Report</span>
+            </button>
+            <button
+              type="button"
+              className="file-health-clean-btn"
+              onClick={handleCleanData}
+              disabled={isStreaming}
+              title="Automatically clean missing values, duplicates, and formatting"
+            >
+              {healthMetrics.missingColsCount === 0 ? (
+                <CheckIcon size={12} />
+              ) : (
+                <SparklesIcon size={12} />
+              )}
+              <span>Clean & Fix Missing Values</span>
+            </button>
+          </div>
         </div>
       ) : null}
 
@@ -180,13 +206,21 @@ export function FilePanel() {
                 const filledPct = Math.max(0, Math.min(100, Math.round(100 - (column.nullPct ?? 0))))
                 return (
                   <li key={column.name} className="file-column">
-                    <span className="file-column-name">{column.name}</span>
-                    <span className="file-column-type">
-                      {friendlyColumnType(column.type)}
-                      {column.nullPct !== undefined && column.nullPct !== null && column.nullPct > 0
-                        ? ` · ${filledPct}%`
-                        : ''}
-                    </span>
+                    <button
+                      type="button"
+                      className="file-column-btn"
+                      disabled={isStreaming}
+                      onClick={() => handleAnalyzeColumn(column.name)}
+                      title={`Click to analyze "${column.name}"`}
+                    >
+                      <span className="file-column-name">{column.name}</span>
+                      <span className="file-column-type">
+                        {friendlyColumnType(column.type)}
+                        {column.nullPct !== undefined && column.nullPct !== null && column.nullPct > 0
+                          ? ` · ${filledPct}%`
+                          : ''}
+                      </span>
+                    </button>
                   </li>
                 )
               })}

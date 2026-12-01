@@ -10,6 +10,8 @@ import { getWorkspaceScope, workspaceCacheKey } from './scope'
  */
 
 const CACHE_VERSION = 1
+const MAX_CACHED_SESSIONS = 40
+const MAX_CACHED_MESSAGES_PER_SESSION = 20
 
 export interface WorkspaceCache {
   version: number
@@ -53,7 +55,7 @@ export function readWorkspaceCache(explicitScope?: string | null): WorkspaceCach
   }
 }
 
-/** Writes the lightweight mirror after the durable snapshot is scheduled. */
+/** Writes a bounded lightweight mirror so localStorage stays fast even with thousands of sessions in IndexedDB. */
 export function saveWorkspaceCache(
   cache: Omit<WorkspaceCache, 'version'>,
   explicitScope?: string | null,
@@ -62,9 +64,41 @@ export function saveWorkspaceCache(
   if (!scope) return
 
   try {
+    const active = cache.activeSessionId
+      ? cache.sessions.find((s) => s.id === cache.activeSessionId)
+      : undefined
+    const recent = cache.sessions.slice(0, MAX_CACHED_SESSIONS)
+    const boundedSessions =
+      active && !recent.some((s) => s.id === active.id)
+        ? [active, ...recent.slice(0, MAX_CACHED_SESSIONS - 1)]
+        : recent
+
+    const allowedIds = new Set(boundedSessions.map((s) => s.id))
+    const boundedMessages: Record<string, ChatMessage[]> = {}
+    for (const id of allowedIds) {
+      const list = cache.messagesBySession[id]
+      if (Array.isArray(list) && list.length > 0) {
+        // Keep full messages for the active session and compact slice for others
+        const limit = id === cache.activeSessionId ? MAX_CACHED_MESSAGES_PER_SESSION : 4
+        boundedMessages[id] = list.slice(-limit)
+      }
+    }
+    const boundedDigests: Record<string, DatasetDigest> = {}
+    for (const id of allowedIds) {
+      if (cache.digestBySession[id]) {
+        boundedDigests[id] = cache.digestBySession[id]
+      }
+    }
+
     window.localStorage.setItem(
       workspaceCacheKey(scope),
-      JSON.stringify({ ...cache, version: CACHE_VERSION }),
+      JSON.stringify({
+        version: CACHE_VERSION,
+        sessions: boundedSessions,
+        activeSessionId: cache.activeSessionId,
+        messagesBySession: boundedMessages,
+        digestBySession: boundedDigests,
+      }),
     )
   } catch {
     // The cache is an optimization; quota failures must never break the app.

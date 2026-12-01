@@ -81,7 +81,14 @@ export async function bootstrapWorkspace(scope: string | null): Promise<Bootstra
   const tracesBySession: Record<string, ToolTraceEntry[]> = {}
   const digestBySession: Record<string, DatasetDigest> = {}
 
+  if (Array.isArray(persisted?.generalMessages) && persisted.generalMessages.length > 0) {
+    messagesBySession['__general_chat__'] = normalizeMessages(persisted.generalMessages)
+  }
+
   const persistedSessions = Array.isArray(persisted?.sessions) ? persisted.sessions : []
+  const MAX_EAGER_INGEST = 5
+  let ingestedCount = 0
+
   for (const record of persistedSessions) {
     if (!record || !record.session) continue
     const session = normalizeSession(record.session)
@@ -92,8 +99,16 @@ export async function bootstrapWorkspace(scope: string | null): Promise<Bootstra
     if (record.digest) digestBySession[session.id] = record.digest
     registerSession(session)
 
+    if (session.fileType === 'chat') continue
+
+    // Keep startup instant even with thousands of sessions: eagerly restore DuckDB
+    // for the active session + top recent datasets; older ones load lazily on select.
+    const isActive = session.id === persisted.activeSessionId
+    if (!isActive && ingestedCount >= MAX_EAGER_INGEST) continue
+
     const file = await loadSessionFile(session.id, scope)
     if (!file) continue
+    ingestedCount += 1
 
     try {
       if (session.fileType === 'csv') {

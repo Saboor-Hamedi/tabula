@@ -1,30 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useRouter } from '../../../core/router'
 import { ROUTES, userPath } from '../../../core/router/paths'
-import { useAuthUser, useIsAdmin, useUserSlug } from '../../auth/useProfile'
-import {
-  ArrowRightIcon,
-  CloseIcon,
-  SearchIcon,
-  SettingsIcon,
-  SidebarIcon,
-  UserIcon,
-} from '../../common/Icons'
+import { signOutAccount } from '../../../core/supabase/signOut'
+import { useAuthUser, useIsAdmin, useProfile, useUserSlug } from '../../auth/useProfile'
+import { Account } from '../../header/Account'
+import { ArrowRightIcon, CloseIcon, SearchIcon, SidebarIcon } from '../../common/Icons'
 import { searchLuminaDocsInDb, type LuminaDocRecord } from '../api/docs'
 import { listLuminaPosts, type LuminaPost } from '../api/posts'
-import {
-  formatStarCount,
-  LUMINA_REPO_URL,
-  type LuminaReleaseInfo,
-} from '../api/release'
+
 import { docSlugToPath, LUMINA_DOC_PAGES } from '../content'
-import { HeartIcon } from './DonationModal'
 
 export interface HeaderProps {
-  release: LuminaReleaseInfo
   dbDocsMap?: Record<string, LuminaDocRecord>
   onToggleMobileNav: () => void
-  onOpenDonate: () => void
 }
 
 interface SearchSuggestionItem {
@@ -35,21 +23,16 @@ interface SearchSuggestionItem {
   path: string
 }
 
-export function Header({
-  release,
-  dbDocsMap = {},
-  onToggleMobileNav,
-  onOpenDonate,
-}: HeaderProps) {
+export function Header({ dbDocsMap = {}, onToggleMobileNav }: HeaderProps) {
   const { navigate } = useRouter()
   const user = useAuthUser()
-  const isAdmin = useIsAdmin()
+  const profile = useProfile()
   const userSlug = useUserSlug()
-
-  const isSignedIn = Boolean(user && !user.is_anonymous)
+  const isAdmin = useIsAdmin()
 
   const [value, setValue] = useState('')
   const [open, setOpen] = useState(false)
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const [loading, setLoading] = useState(false)
   const [dbDocMatches, setDbDocMatches] = useState<LuminaDocRecord[]>([])
   const [dbPostMatches, setDbPostMatches] = useState<LuminaPost[]>([])
@@ -62,6 +45,7 @@ export function Header({
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         setOpen(true)
+        setMobileSearchOpen(true)
         window.setTimeout(() => {
           searchInputRef.current?.focus()
           searchInputRef.current?.select()
@@ -71,6 +55,15 @@ export function Header({
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
+
+  useEffect(() => {
+    if (!mobileSearchOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileSearchOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [mobileSearchOpen])
 
   useEffect(() => {
     if (!open) return
@@ -215,9 +208,15 @@ export function Header({
 
   const selectResult = (path: string) => {
     setOpen(false)
+    setMobileSearchOpen(false)
     setValue('')
     setActiveIndex(-1)
     navigate(path)
+  }
+
+  const toggleMobileSearch = () => {
+    setMobileSearchOpen((prev) => !prev)
+    window.setTimeout(() => searchInputRef.current?.focus(), 20)
   }
 
   const handleClear = () => {
@@ -226,8 +225,7 @@ export function Header({
     searchInputRef.current?.focus()
   }
 
-  const starBadge = formatStarCount(release.stars ?? (release.loading ? null : 0))
-  const dashboardUrl = `${userPath('/app', userSlug)}?section=lumina`
+  const isSignedIn = Boolean(user && !user.is_anonymous)
 
   return (
     <header className="lumina-topbar">
@@ -247,7 +245,10 @@ export function Header({
       </div>
 
       {/* Transparent Search Input & Glass Dropdown matching Lumina Tabula */}
-      <div className="lumina-topbar-center" ref={searchWrapRef}>
+      <div
+        className={`lumina-topbar-center ${mobileSearchOpen ? 'is-mobile-search-open' : ''}`}
+        ref={searchWrapRef}
+      >
         <form
           className={`hero-search-box lumina-hero-search-box ${open ? 'is-open' : ''}`}
           role="search"
@@ -363,66 +364,25 @@ export function Header({
       </div>
 
       <div className="lumina-topbar-right">
-        {/* Compact Donate Button */}
         <button
           type="button"
-          className="lumina-donate-header-btn"
-          onClick={onOpenDonate}
-          title="Support Lumina via PayPal"
+          className="lumina-mobile-search-btn"
+          onClick={toggleMobileSearch}
+          aria-label={mobileSearchOpen ? 'Close search' : 'Open search'}
+          aria-expanded={mobileSearchOpen}
         >
-          <HeartIcon size={11} />
-          <span>Donate</span>
+          <SearchIcon size={14} />
         </button>
 
-        {/* Compact GitHub Icon-Only Button with Star Notification Badge */}
-        <a
-          href={LUMINA_REPO_URL}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="lumina-gh-icon-btn"
-          aria-label={
-            starBadge
-              ? `Lumina on GitHub (${starBadge} stars)`
-              : 'Lumina on GitHub'
-          }
-          title={
-            starBadge
-              ? `GitHub Repository · ${starBadge} stars`
-              : 'GitHub Repository'
-          }
-        >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.25.45-2.28 1.18-3.08-.12-.29-.51-1.46.11-3.04 0 0 .96-.31 3.15 1.18a10.9 10.9 0 0 1 5.74 0c2.18-1.49 3.14-1.18 3.14-1.18.63 1.58.24 2.75.12 3.04.74.8 1.18 1.83 1.18 3.08 0 4.41-2.69 5.38-5.25 5.67.41.36.78 1.06.78 2.14 0 1.55-.01 2.79-.01 3.17 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z" />
-          </svg>
-          {starBadge !== null ? (
-            <span className="lumina-gh-star-badge" aria-hidden="true">
-              {starBadge}
-            </span>
-          ) : null}
-        </a>
-
-        {/* Compact Admin Dashboard / Login Button (hidden for regular non-admin users) */}
-        {isAdmin ? (
-          <button
-            type="button"
-            className="lumina-admin-header-btn"
-            onClick={() => navigate(dashboardUrl)}
-            title="Open Lumina Dashboard"
-          >
-            <SettingsIcon size={11} />
-            <span>Dashboard</span>
-          </button>
-        ) : !isSignedIn ? (
-          <button
-            type="button"
-            className="lumina-admin-header-btn is-icon-only"
-            onClick={() => navigate(ROUTES.signIn)}
-            aria-label="Admin sign in"
-            title="Sign in"
-          >
-            <UserIcon size={12} />
-          </button>
-        ) : null}
+        <Account
+          isAuthenticated={isSignedIn}
+          email={user?.email ?? profile?.email ?? null}
+          showWorkspaceLink
+          onSignIn={() => navigate(ROUTES.signIn)}
+          onSignUp={() => navigate(ROUTES.signUp)}
+          onSignOut={() => void signOutAccount()}
+          onOpenWorkspace={() => navigate(`${userPath('/app', userSlug)}?section=lumina`)}
+        />
       </div>
     </header>
   )

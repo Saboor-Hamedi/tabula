@@ -37,13 +37,14 @@ export function Hero({
         <HeroSearch />
 
         <h1 className="landing-hero-title hero-anim hero-anim-2">
-          Ask your spreadsheets
-          <span className="landing-hero-serif">anything.</span>
+          Know your data. Grow your{' '}
+          <span className="landing-hero-serif">business.</span>
         </h1>
 
         <p className="landing-hero-subtitle hero-anim hero-anim-2">
-          Open Excel or CSV files with millions of rows and get clear answers, charts, and
-          executive summaries — without a single byte ever leaving your computer.
+          Analyze millions of spreadsheet rows, uncover winning products &amp; live market trends,
+          and benchmark competitors from any website — turning raw data into growth moves right
+          inside your browser.
         </p>
 
         <div className="landing-hero-cta-group hero-anim hero-anim-3">
@@ -67,7 +68,7 @@ export function Hero({
         </div>
 
         <p className="landing-hero-footnote hero-anim hero-anim-4">
-          No sign-up required &nbsp;·&nbsp; 100% in-browser DuckDB WebAssembly &nbsp;·&nbsp; Zero files uploaded
+          Free to start &nbsp;·&nbsp; Live market trends &amp; website scraping &nbsp;·&nbsp; 100% local in-browser privacy
         </p>
       </div>
 

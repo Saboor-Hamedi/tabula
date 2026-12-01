@@ -34,9 +34,18 @@ describe('promptGuard', () => {
     expect(res.error).toMatch(/300 words/)
   })
 
-  it('blocks pasted hacking links, localhost/SSRF URLs, and XSS payloads', () => {
-    expect(validateUserPrompt('Open https://evil.example/steal?x=1').ok).toBe(false)
+  it('allows valid public website URLs for scraping and benchmarking', () => {
+    expect(
+      validateUserPrompt('Scrape https://familymart.co.id/menu and compare with Chronicle').ok,
+    ).toBe(true)
+    expect(validateUserPrompt('Check pricing on www.kopikenangan.com/menu').ok).toBe(true)
+  })
+
+  it('blocks SSRF/localhost/private IPs, credential URLs, and XSS payloads', () => {
     expect(validateUserPrompt('Fetch http://169.254.169.254/latest/meta-data').ok).toBe(false)
+    expect(validateUserPrompt('Scrape http://localhost:8787/admin').ok).toBe(false)
+    expect(validateUserPrompt('Check http://192.168.1.1/status').ok).toBe(false)
+    expect(validateUserPrompt('Open https://admin:secret@example.com/login').ok).toBe(false)
     expect(validateUserPrompt('Run javascript:alert(1)').ok).toBe(false)
     expect(validateUserPrompt('<script>alert(1)</script>').ok).toBe(false)
     expect(validateUserPrompt('<img src=x onerror=alert(1)>').ok).toBe(false)

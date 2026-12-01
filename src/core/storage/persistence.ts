@@ -6,6 +6,7 @@ const SESSION_STORE = 'sessions'
 const FILE_STORE = 'files'
 const META_STORE = 'meta'
 const ACTIVE_SESSION_KEY = 'active-session-id'
+const GENERAL_CHAT_KEY = 'general-chat-messages'
 
 /** A complete, serializable snapshot of one dataset session. */
 export interface PersistedSessionRecord {
@@ -21,6 +22,7 @@ export interface PersistedSessionRecord {
 export interface PersistedWorkspace {
   sessions: PersistedSessionRecord[]
   activeSessionId: string | null
+  generalMessages: ChatMessage[]
 }
 
 const databasePromises = new Map<string, Promise<IDBDatabase | null>>()
@@ -101,15 +103,17 @@ export async function loadPersistedWorkspace(
   scope?: string | null,
 ): Promise<PersistedWorkspace> {
   const database = await openDatabase(scope)
-  if (!database) return { sessions: [], activeSessionId: null }
+  if (!database) return { sessions: [], activeSessionId: null, generalMessages: [] }
 
   try {
     const transaction = database.transaction([SESSION_STORE, META_STORE], 'readonly')
     const sessionsRequest = transaction.objectStore(SESSION_STORE).getAll()
     const activeRequest = transaction.objectStore(META_STORE).get(ACTIVE_SESSION_KEY)
-    const [records, active] = await Promise.all([
+    const generalRequest = transaction.objectStore(META_STORE).get(GENERAL_CHAT_KEY)
+    const [records, active, general] = await Promise.all([
       requestToPromise(sessionsRequest) as Promise<PersistedSessionRecord[]>,
       requestToPromise(activeRequest) as Promise<{ key: string; value: string } | undefined>,
+      requestToPromise(generalRequest) as Promise<{ key: string; value: ChatMessage[] } | undefined>,
     ])
     await transactionDone(transaction)
 
@@ -123,9 +127,27 @@ export async function loadPersistedWorkspace(
         active && sorted.some((record) => record.session.id === active.value)
           ? active.value
           : (sorted[0]?.session.id ?? null),
+      generalMessages: Array.isArray(general?.value) ? general.value : [],
     }
   } catch {
-    return { sessions: [], activeSessionId: null }
+    return { sessions: [], activeSessionId: null, generalMessages: [] }
+  }
+}
+
+/** Saves pre-upload general chat messages so refreshing never clears them. */
+export async function saveGeneralChatMessages(
+  messages: ChatMessage[],
+  scope?: string | null,
+): Promise<void> {
+  const database = await openDatabase(scope)
+  if (!database) return
+
+  try {
+    const transaction = database.transaction(META_STORE, 'readwrite')
+    transaction.objectStore(META_STORE).put({ key: GENERAL_CHAT_KEY, value: messages })
+    await transactionDone(transaction)
+  } catch {
+    // Ignore storage quota failures.
   }
 }
 

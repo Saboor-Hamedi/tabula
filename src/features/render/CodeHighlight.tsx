@@ -153,7 +153,7 @@ function tokenizePython(code: string): Token[] {
   const tokens: Token[] = []
   // Regex pattern matching comments, docstrings, single/double strings, decorators, numbers, identifiers, operators, whitespace
   const pattern =
-    /(#.*$)|("""[\s\S]*?"""|'''[\s\S]*?''')|([frbFRB]?"(?:[^"\\]|\\.)*"|[frbFRB]?'(?:[^'\\]|\\.)*')|(@\w+)|(\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|(\b[a-zA-Z_]\w*\b)|([+\-*/%=<>!&|^~:]+)|(\s+|[^\s\w])/gm
+    /(#[^\r\n]*)|("""[\s\S]*?"""|'''[\s\S]*?''')|([frbFRB]?"(?:[^"\\]|\\.)*"|[frbFRB]?'(?:[^'\\]|\\.)*')|(@\w+)|(\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|(\b[a-zA-Z_]\w*\b)|([+\-*/%=<>!&|^~:]+)|(\s+|[^\s\w])/g
 
   let match: RegExpExecArray | null
   while ((match = pattern.exec(code)) !== null) {
@@ -206,7 +206,7 @@ function tokenizePython(code: string): Token[] {
 function tokenizeSql(code: string): Token[] {
   const tokens: Token[] = []
   const pattern =
-    /(--.*$|\/\*[\s\S]*?\*\/)|('(?:[^'\\]|\\.)*')|(\b\d+(?:\.\d+)?\b)|(\b[a-zA-Z_]\w*\b)|([+\-*/%=<>!]+)|(\s+|[^\s\w])/gm
+    /(--[^\r\n]*|\/\*[\s\S]*?\*\/)|('(?:[^'\\]|\\.)*')|(\b\d+(?:\.\d+)?\b)|(\b[a-zA-Z_]\w*\b)|([+\-*/%=<>!]+)|(\s+|[^\s\w])/g
 
   let match: RegExpExecArray | null
   while ((match = pattern.exec(code)) !== null) {

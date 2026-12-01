@@ -93,17 +93,17 @@ async function managedProxyFetch(
     headers.set('apikey', supabaseAnonKey)
   }
   let isGuestSession = true
+  const guestId = getOrCreateGuestId()
+  headers.set('x-tabula-guest-id', guestId)
   if (supabase) {
     const { data } = await supabase.auth.getSession()
     const token = data.session?.access_token
     if (token) {
       headers.set('authorization', `Bearer ${token}`)
       isGuestSession = Boolean(data.session?.user?.is_anonymous)
-    } else {
-      headers.set('x-tabula-guest-id', getOrCreateGuestId())
+    } else if (supabaseAnonKey) {
+      headers.set('authorization', `Bearer ${supabaseAnonKey}`)
     }
-  } else {
-    headers.set('x-tabula-guest-id', getOrCreateGuestId())
   }
 
   let response: Response
@@ -111,6 +111,17 @@ async function managedProxyFetch(
     response = await fetch(input, { ...init, headers })
   } catch {
     throw new Error('Could not connect right now. Please check your internet connection and try again.')
+  }
+
+  if (response.status === 400) {
+    const payload = (await response
+      .clone()
+      .json()
+      .catch(() => null)) as { error?: string } | null
+    throw new Error(
+      payload?.error ||
+        'Your request could not be processed. If you pasted a website URL, make sure the deepseek-proxy function is up to date.',
+    )
   }
 
   if (response.status === 401 && isGuestSession) {

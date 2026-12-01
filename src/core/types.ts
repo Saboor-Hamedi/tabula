@@ -7,7 +7,7 @@
 
 export type ModelId = 'deepseek-v4-flash' | 'deepseek-v4-pro'
 
-export type FileKind = 'csv' | 'xlsx'
+export type FileKind = 'csv' | 'xlsx' | 'chat'
 
 export type CellValue = string | number | boolean | null
 
@@ -219,7 +219,13 @@ export interface TableBlockData {
 
 export type RawBlock = MarkdownBlockData | MermaidBlockData | ChartBlockData | TableBlockData
 
-export type ToolName = 'inspect_schema' | 'run_sql' | 'run_python'
+export type ToolName =
+  | 'inspect_schema'
+  | 'run_sql'
+  | 'run_python'
+  | 'search_web'
+  | 'scrape_website'
+  | 'save_dataset'
 
 export interface InspectSchemaArgs {
   table?: string
@@ -234,6 +240,28 @@ export interface RunPythonArgs {
   code: string
   table?: string
   tables?: string[]
+  purpose?: string
+}
+
+export interface SearchWebArgs {
+  query: string
+  mode?: 'web' | 'trends' | 'news'
+  region?: string
+  limit?: number
+  purpose?: string
+}
+
+export interface ScrapeWebsiteArgs {
+  url: string
+  focus?: string
+  purpose?: string
+}
+
+export interface SaveDatasetArgs {
+  title: string
+  columns: string[]
+  rows: Array<Record<string, CellValue> | CellValue[]>
+  sourceUrl?: string
   purpose?: string
 }
 

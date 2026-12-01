@@ -37,7 +37,7 @@ plt.rcParams.update({
     'axes.labelsize': 9.5,
     'xtick.labelsize': 9,
     'ytick.labelsize': 9,
-    'figure.figsize': (7.2, 3.8),
+    'figure.figsize': (9.6, 4.4),
 })
 
 # Silent no-op so scripts calling plt.show() never emit FigureCanvasAgg warnings
@@ -358,7 +358,7 @@ def plot_top_classes(df, performance_column='Total', class_column='Class', top_n
         print(f"No valid numeric values in '{perf_col}' for '{cls_col}'.")
         return None
     top = work.groupby('group')['val'].mean().nlargest(int(top_n))
-    fig, ax = plt.subplots(figsize=(7.2, 3.8))
+    fig, ax = plt.subplots(figsize=(9.6, 4.4))
     bars = ax.bar(top.index.astype(str), top.values, color='#2563eb', edgecolor='none', width=0.58)
     for bar, val in zip(bars, top.values):
         label = f"{val:.1f}%" if as_pct else f"{val:.1f}"
@@ -798,9 +798,15 @@ def __tabula_run__(user_code, csv_content=None, extra_csvs=None):
         # Collect all generated matplotlib figures
         for fig_num in plt.get_fignums():
             fig = plt.figure(fig_num)
+            try:
+                fw, fh = fig.get_size_inches()
+                if fw < 8.5 and fh > 0:
+                    fig.set_size_inches(max(9.6, fw * 1.3), max(4.2, fh))
+            except Exception:
+                pass
             _polish_figure(fig)
             img_buf = io.BytesIO()
-            fig.savefig(img_buf, format='png', bbox_inches='tight', dpi=150)
+            fig.savefig(img_buf, format='png', bbox_inches='tight', pad_inches=0.14, dpi=160)
             img_buf.seek(0)
             encoded = 'data:image/png;base64,' + base64.b64encode(img_buf.read()).decode('ascii')
             output_images.append(encoded)

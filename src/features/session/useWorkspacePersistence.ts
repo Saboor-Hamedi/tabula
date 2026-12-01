@@ -1,5 +1,9 @@
 import { useEffect, type MutableRefObject } from 'react'
-import { saveActiveSessionId, savePersistedSession } from '../../core/storage/persistence'
+import {
+  saveActiveSessionId,
+  saveGeneralChatMessages,
+  savePersistedSession,
+} from '../../core/storage/persistence'
 import { saveWorkspaceCache } from '../../core/storage/workspaceCache'
 import type { ChatMessage, DatasetDigest, Session, ToolTraceEntry } from '../../core/types'
 
@@ -29,8 +33,8 @@ export function useWorkspacePersistence({
   isStreaming,
 }: WorkspacePersistenceInput): void {
   useEffect(() => {
-    if (!ready.current || isStreaming || !scope) return
-    const timer = window.setTimeout(() => {
+    if (!scope || isStreaming) return
+    if (ready.current || sessions.length > 0) {
       saveWorkspaceCache(
         {
           sessions,
@@ -40,20 +44,32 @@ export function useWorkspacePersistence({
         },
         scope,
       )
-      for (const session of sessions) {
+    }
+    if (!ready.current) return
+    const timer = window.setTimeout(() => {
+      // O(1) dirty-only persistence: only write the active session so thousands of
+      // stored sessions never cause O(N) IndexedDB writes or UI lag.
+      const activeSession = activeSessionId
+        ? sessions.find((s) => s.id === activeSessionId)
+        : null
+      if (activeSession) {
         void savePersistedSession(
           {
-            id: session.id,
-            session,
-            messages: messagesBySession[session.id] ?? [],
-            traces: tracesBySession[session.id] ?? [],
-            digest: digestBySession[session.id],
+            id: activeSession.id,
+            session: activeSession,
+            messages: messagesBySession[activeSession.id] ?? [],
+            traces: tracesBySession[activeSession.id] ?? [],
+            digest: digestBySession[activeSession.id],
             updatedAt: Date.now(),
           },
           scope,
         ).catch(() => undefined)
       }
-    }, 350)
+      const generalMsgs = messagesBySession['__general_chat__']
+      if (Array.isArray(generalMsgs) && generalMsgs.length > 0) {
+        void saveGeneralChatMessages(generalMsgs, scope).catch(() => undefined)
+      }
+    }, 150)
     return () => window.clearTimeout(timer)
   }, [
     activeSessionId,

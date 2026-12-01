@@ -1,11 +1,11 @@
 import type { PythonExecutionResult } from '../../core/python'
 import type { CellValue, QueryResult } from '../../core/types'
 
-const MAX_TOOL_STDOUT_CHARS = 1800
+const MAX_TOOL_STDOUT_CHARS = 4000
 const MAX_TOOL_PREVIEW_ROWS = 15
 const MAX_TOOL_PREVIEW_COLS = 12
 const MAX_TOOL_CELL_CHARS = 80
-const MAX_SQL_LLM_ROWS = 30
+const MAX_SQL_LLM_ROWS = 100
 
 /**
  * Extracts a partial `code` or `sql` string value from a streaming JSON tool-call

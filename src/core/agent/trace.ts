@@ -64,6 +64,28 @@ export function summarizeToolResult(
     return `Executed Python · ${elapsedMs} ms${plotSuffix}`
   }
 
+  if (toolName === 'search_web') {
+    const results = Array.isArray(result.results) ? result.results : []
+    const elapsedMs = typeof result.elapsedMs === 'number' ? result.elapsedMs : 0
+    const region = typeof result.region === 'string' && result.region !== 'Global' ? ` · ${result.region}` : ''
+    return `${reused}Found ${results.length} result${results.length === 1 ? '' : 's'}${region} · ${elapsedMs} ms`
+  }
+
+  if (toolName === 'scrape_website') {
+    const title = typeof result.title === 'string' && result.title.trim() ? result.title.trim().slice(0, 42) : 'website'
+    const tables = Array.isArray(result.tables) ? result.tables.length : 0
+    const elapsedMs = typeof result.elapsedMs === 'number' ? result.elapsedMs : 0
+    const tableSuffix = tables > 0 ? ` · ${tables} table${tables === 1 ? '' : 's'}` : ''
+    return `${reused}Scraped ${title}${tableSuffix} · ${elapsedMs} ms`
+  }
+
+  if (toolName === 'save_dataset') {
+    const fileName = typeof result.fileName === 'string' ? result.fileName : 'dataset.csv'
+    const rowCount = typeof result.rowCount === 'number' ? result.rowCount : 0
+    const colCount = typeof result.columnCount === 'number' ? result.columnCount : 0
+    return `Saved ${fileName} · ${rowCount} rows × ${colCount} cols`
+  }
+
   return 'Completed'
 }
 

@@ -91,6 +91,18 @@ function quoteValue(value: string): string {
   return `"${value}"`
 }
 
+const BUSINESS_SIGNAL_RE =
+  /(revenue|sales|order|price|cost|profit|margin|product|brand|item|sku|menu|store|branch|outlet|shop|customer|client|channel|market|gmv|spend|discount|promo|campaign|coffee|food|beverage|retail|inventory|catalog|subscription|mrr|arr)/i
+
+function isBusinessDataset(tableName: string, fileName: string, columns: DigestColumn[]): boolean {
+  if (BUSINESS_SIGNAL_RE.test(tableName) || BUSINESS_SIGNAL_RE.test(fileName)) return true
+  let hits = 0
+  for (const col of columns) {
+    if (BUSINESS_SIGNAL_RE.test(col.name)) hits += 1
+    if (hits >= 2) return true
+  }
+  return false
+}
 function findTemporal(columns: DigestColumn[]): DigestColumn | null {
   return columns.find(isTemporalColumn) ?? null
 }
@@ -256,10 +268,27 @@ export function buildLocalSuggestions(
     )
   }
 
-  // 4. Entity leaderboard ranking (e.g. top 10 students/products/customers by score/revenue)
+  // 4. Entity leaderboard ranking & individual evaluation report (e.g. students/employees/customers/products)
   if (entityCol && measure && entityCol.name !== dimension?.name) {
     questions.push(
       `Rank the top 10 ${humanizeColumn(entityCol.name)} records by ${humanizeColumn(measure.name)} and plot the comparison.`,
+    )
+    const sampleEntity = Array.isArray(entityCol.topValues) ? entityCol.topValues[0] : undefined
+    if (sampleEntity) {
+      questions.push(
+        `Write a detailed performance report for ${quoteValue(sampleEntity)} comparing their ${humanizeColumn(measure.name)} against the overall dataset benchmark.`,
+      )
+    }
+  }
+
+  // 4b. Proactive market trends & competitor growth suggestion for business/commercial datasets
+  if (isBusinessDataset(tableName, session?.fileName ?? '', columns)) {
+    const productHint =
+      entityCol && Array.isArray(entityCol.topValues) && entityCol.topValues[0]
+        ? entityCol.topValues[0]
+        : tableName
+    questions.push(
+      `Find live market trends and top competitors to help grow ${productHint} based on our data.`,
     )
   }
 

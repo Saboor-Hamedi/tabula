@@ -65,8 +65,8 @@
 
   /* Layout metrics — shared so header and sidebar header always align */
   --header-height: 52px;
-  --sidebar-width: 268px;
-  --inspector-width: 440px;
+  --sidebar-width: 250px;
+  --inspector-width: 250px;
   --chat-width: 760px;
   --chat-gutter: 24px;
 

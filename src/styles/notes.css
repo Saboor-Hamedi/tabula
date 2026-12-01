@@ -6,11 +6,11 @@
   height: 100%;
   width: 100%;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--surface);
 }
 
 .sticky-toolbar {
-  padding: 8px 12px;
+  padding: 6px 10px;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -30,20 +30,27 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 28px;
+  height: 26px;
   padding: 0 10px;
-  background: var(--accent);
-  color: #ffffff;
-  border: 0;
-  border-radius: var(--radius-xs);
+  background: #F8FAFC;
+  color: #0F172A;
+  border: 1px solid #E2E8F0;
+  border-radius: 999px;
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background var(--transition);
+  transition: background var(--transition), border-color var(--transition);
+}
+
+[data-theme='dark'] .sticky-add-note-btn {
+  background: var(--surface-2);
+  color: var(--text);
+  border-color: var(--border);
 }
 
 .sticky-add-note-btn:hover {
-  background: var(--accent-hover);
+  background: #F1F5F9;
+  border-color: #CBD5E1;
 }
 
 .sticky-toolbar-actions {
@@ -110,24 +117,29 @@
 .sticky-board-empty-icon {
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-full);
-  background: var(--surface-2);
-  color: var(--text-muted);
+  border-radius: 12px;
+  background: rgba(20, 184, 166, 0.1);
+  color: #0D9488;
   display: grid;
   place-items: center;
   margin-bottom: 12px;
 }
 
 .sticky-board-empty-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 650;
+  color: #0F172A;
   margin: 0 0 6px;
+}
+
+[data-theme='dark'] .sticky-board-empty-title {
+  color: var(--text);
 }
 
 .sticky-board-empty-subtitle {
   font-size: 11.5px;
   line-height: 1.5;
+  color: #64748B;
   max-width: 32ch;
   margin: 0;
 }

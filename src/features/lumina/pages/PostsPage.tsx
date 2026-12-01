@@ -2,14 +2,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useRouter } from '../../../core/router'
 import { useIsAdmin } from '../../auth/useProfile'
 import { PencilIcon, SearchIcon, TrashIcon } from '../../common/Icons'
-import { fetchLuminaDocsMap, type LuminaDocRecord } from '../api/docs'
+import { deleteLuminaDoc, fetchLuminaDocsMap, type LuminaDocRecord } from '../api/docs'
 import {
   buildLuminaPostTree,
   deleteLuminaPost,
   listLuminaPosts,
   moveLuminaPost,
   type LuminaPost,
-  type LuminaPostCategory,
   type LuminaPostTreeNode,
 } from '../api/posts'
 import { useLuminaRelease } from '../api/release'
@@ -18,14 +17,6 @@ import { Markdown } from '../components/Markdown'
 import { PostModal } from '../components/PostModal'
 import { Shell } from '../components/Shell'
 import { LUMINA_POSTS_PAGE_DEFAULT } from '../content'
-
-const CATEGORIES: Array<LuminaPostCategory | 'All'> = [
-  'All',
-  'Release',
-  'Guide',
-  'Feature',
-  'Announcement',
-]
 
 export function formatLuminaDate(iso: string | null | undefined): string {
   if (!iso) return 'Recently'
@@ -232,7 +223,6 @@ export function PostsPage({ openCreateInitially = false }: { openCreateInitially
   const release = useLuminaRelease()
   const [posts, setPosts] = useState<LuminaPost[]>([])
   const [loading, setLoading] = useState(true)
-  const [activeCategory, setActiveCategory] = useState<LuminaPostCategory | 'All'>('All')
   const [searchQuery, setSearchQuery] = useState('')
   const [creatingPost, setCreatingPost] = useState(openCreateInitially)
   const [editingPost, setEditingPost] = useState<LuminaPost | null>(null)
@@ -242,6 +232,8 @@ export function PostsPage({ openCreateInitially = false }: { openCreateInitially
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [postsDoc, setPostsDoc] = useState<LuminaDocRecord | null>(null)
   const [headerModalOpen, setHeaderModalOpen] = useState(false)
+  const [confirmHeaderDelete, setConfirmHeaderDelete] = useState(false)
+  const [deletingHeader, setDeletingHeader] = useState(false)
 
   const postTree = useMemo(() => buildLuminaPostTree(posts), [posts])
 
@@ -270,7 +262,6 @@ export function PostsPage({ openCreateInitially = false }: { openCreateInitially
     let active = true
     setLoading(true)
     listLuminaPosts({
-      category: activeCategory,
       includeDrafts: isAdmin,
       search: searchQuery,
     })
@@ -283,7 +274,7 @@ export function PostsPage({ openCreateInitially = false }: { openCreateInitially
     return () => {
       active = false
     }
-  }, [activeCategory, isAdmin, searchQuery])
+  }, [isAdmin, searchQuery])
 
   const handleToggleCollapse = (slug: string) => {
     setCollapsed((prev) => ({ ...prev, [slug]: !prev[slug] }))
@@ -292,7 +283,6 @@ export function PostsPage({ openCreateInitially = false }: { openCreateInitially
   const handleMove = async (id: string, direction: 'up' | 'down') => {
     await moveLuminaPost(id, direction)
     const rows = await listLuminaPosts({
-      category: activeCategory,
       includeDrafts: isAdmin,
       search: searchQuery,
     })
@@ -305,8 +295,7 @@ export function PostsPage({ openCreateInitially = false }: { openCreateInitially
     try {
       await deleteLuminaPost(post.id, { cascade })
       const rows = await listLuminaPosts({
-        category: activeCategory,
-        includeDrafts: isAdmin,
+          includeDrafts: isAdmin,
         search: searchQuery,
       })
       setPosts(rows)
@@ -316,6 +305,19 @@ export function PostsPage({ openCreateInitially = false }: { openCreateInitially
       setDeleteError(err instanceof Error ? err.message : 'Could not delete the post.')
     } finally {
       setDeleting(false)
+    }
+  }
+
+  const handleDeleteHeader = async () => {
+    setDeletingHeader(true)
+    try {
+      await deleteLuminaDoc(LUMINA_POSTS_PAGE_DEFAULT.slug)
+      setPostsDoc(null)
+      setConfirmHeaderDelete(false)
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Could not delete the page header.')
+    } finally {
+      setDeletingHeader(false)
     }
   }
 
@@ -333,28 +335,60 @@ export function PostsPage({ openCreateInitially = false }: { openCreateInitially
               {postsDoc?.summary?.trim() || headerSection}
             </span>
             {isAdmin ? (
-              <button
-                type="button"
-                className="lumina-edit-page-header-btn"
-                onClick={() => setHeaderModalOpen(true)}
-                title="Edit this page's title, subtitle and content"
-              >
-                <PencilIcon size={12} />
-                <span>Edit page header</span>
-              </button>
+              <div className="lumina-doc-admin-actions">
+                <button
+                  type="button"
+                  className="lumina-doc-action-btn"
+                  onClick={() => setHeaderModalOpen(true)}
+                  title="Edit this page"
+                >
+                  <PencilIcon size={12} />
+                  <span>Edit</span>
+                </button>
+                {postsDoc ? (
+                  <button
+                    type="button"
+                    className="lumina-doc-action-btn is-danger"
+                    onClick={() => setConfirmHeaderDelete(true)}
+                    title="Delete this page"
+                  >
+                    <TrashIcon size={12} />
+                    <span>Delete</span>
+                  </button>
+                ) : null}
+              </div>
             ) : null}
           </div>
           <h1 className="lumina-doc-title">{headerTitle}</h1>
           {headerSubtitle ? (
             <p className="lumina-doc-subtitle">{headerSubtitle}</p>
           ) : null}
+          {confirmHeaderDelete && postsDoc ? (
+            <div className="lumina-doc-delete-confirm" role="alertdialog" aria-label="Delete page">
+              <span>Delete “{headerTitle}”? This cannot be undone.</span>
+              <div className="lumina-doc-delete-actions">
+                <button
+                  type="button"
+                  className="btn btn-small btn-danger"
+                  disabled={deletingHeader}
+                  onClick={() => void handleDeleteHeader()}
+                >
+                  {deletingHeader ? 'Deleting…' : 'Delete page'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  disabled={deletingHeader}
+                  onClick={() => setConfirmHeaderDelete(false)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : null}
         </header>
 
-        {headerContent.trim() ? (
-          <div className="lumina-posts-page-intro">
-            <Markdown content={headerContent} />
-          </div>
-        ) : null}
+        {headerContent.trim() ? <Markdown content={headerContent} /> : null}
 
         {deleteError ? (
           <div className="post-studio-alert" role="alert">
@@ -363,21 +397,6 @@ export function PostsPage({ openCreateInitially = false }: { openCreateInitially
         ) : null}
 
         <div className="lumina-posts-controls">
-          <div className="lumina-posts-categories" role="tablist">
-            {CATEGORIES.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                role="tab"
-                aria-selected={activeCategory === cat}
-                className={`lumina-cat-pill ${activeCategory === cat ? 'is-active' : ''}`}
-                onClick={() => setActiveCategory(cat)}
-              >
-                {cat}
-              </button>
-            ))}
-          </div>
-
           <div className="lumina-posts-search-wrap">
             <SearchIcon size={13} />
             <input
@@ -398,7 +417,7 @@ export function PostsPage({ openCreateInitially = false }: { openCreateInitially
             <h3>No posts published yet</h3>
             <p>
               {isAdmin
-                ? 'Click the composer bar above or the floating + button at the bottom right to publish your first release update or guide.'
+                ? 'Use the floating + button at the bottom right to publish your first post.'
                 : 'Release updates, guides, and announcements will appear here once published.'}
             </p>
           </div>

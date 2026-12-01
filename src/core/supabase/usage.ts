@@ -70,9 +70,57 @@ export function useUsageStatus(): BillingUiSnapshot {
   return useSyncExternalStore(subscribeUsage, getUsageSnapshot, getUsageSnapshot)
 }
 
+const GUEST_TOKENS_STORAGE_KEY = 'tabula_guest_tokens_remaining'
+const GUEST_MONTHLY_LIMIT = 20_000
+
+function readStoredGuestTokens(): number {
+  try {
+    const raw = localStorage.getItem(GUEST_TOKENS_STORAGE_KEY)
+    if (raw === null) return GUEST_MONTHLY_LIMIT
+    const parsed = Number(raw)
+    return Number.isFinite(parsed) ? Math.max(0, Math.min(GUEST_MONTHLY_LIMIT, Math.round(parsed))) : GUEST_MONTHLY_LIMIT
+  } catch {
+    return GUEST_MONTHLY_LIMIT
+  }
+}
+
+function writeStoredGuestTokens(tokens: number): void {
+  try {
+    localStorage.setItem(GUEST_TOKENS_STORAGE_KEY, String(Math.max(0, Math.round(tokens))))
+  } catch {
+    // Ignore storage issues in private browsing
+  }
+}
+
+function buildLocalGuestUsage(): UsageStatus {
+  const remaining = readStoredGuestTokens()
+  return {
+    tier: 'free',
+    status: 'trialing',
+    isAdmin: false,
+    isGuest: true,
+    isSuspended: false,
+    suspendedReason: null,
+    hasAccess: true,
+    trialEndsAt: null,
+    trialDaysRemaining: 7,
+    trialExpired: false,
+    currentPeriodEnd: null,
+    cancelAtPeriodEnd: false,
+    usedTokens: Math.max(0, GUEST_MONTHLY_LIMIT - remaining),
+    inputTokens: 0,
+    outputTokens: 0,
+    queryCount: 0,
+    monthlyLimit: GUEST_MONTHLY_LIMIT,
+    remainingTokens: remaining,
+    periodStart: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString(),
+    stripeConfigured: false,
+  }
+}
+
 export function clearUsageState(): void {
   emit({
-    usage: null,
+    usage: buildLocalGuestUsage(),
     loading: false,
     error: null,
     pricingModalOpen: false,
@@ -89,14 +137,17 @@ export function closePricingModal(): void {
 }
 
 export function setLiveTokensRemaining(tokensRemaining: number): void {
-  if (!snapshot.usage) return
   const clamped = Math.max(0, Math.round(tokensRemaining))
-  const limit = snapshot.usage.monthlyLimit
+  const currentUsage = snapshot.usage ?? buildLocalGuestUsage()
+  if (currentUsage.isGuest) {
+    writeStoredGuestTokens(clamped)
+  }
+  const limit = currentUsage.monthlyLimit
   const usedTokens =
-    limit !== null ? Math.max(0, limit - clamped) : snapshot.usage.usedTokens
+    limit !== null ? Math.max(0, limit - clamped) : currentUsage.usedTokens
   emit({
     usage: {
-      ...snapshot.usage,
+      ...currentUsage,
       remainingTokens: clamped,
       usedTokens,
     },
@@ -197,7 +248,11 @@ async function buildUsageFromSupabaseFallback(
 }
 
 export async function refreshUsage(): Promise<UsageStatus | null> {
-  if (!supabase) return null
+  if (!supabase) {
+    const guestUsage = buildLocalGuestUsage()
+    emit({ usage: guestUsage, loading: false, error: null })
+    return guestUsage
+  }
   if (inflightRefresh) return inflightRefresh
 
   inflightRefresh = (async () => {
@@ -209,8 +264,9 @@ export async function refreshUsage(): Promise<UsageStatus | null> {
       const userId = session?.user?.id
       const isGuest = Boolean(session?.user?.is_anonymous)
       if (!token || !userId) {
-        clearUsageState()
-        return null
+        const guestUsage = buildLocalGuestUsage()
+        emit({ usage: guestUsage, loading: false, error: null })
+        return guestUsage
       }
 
       const [apiRes, liveBalance] = await Promise.all([
@@ -260,7 +316,6 @@ export async function refreshUsage(): Promise<UsageStatus | null> {
 }
 
 export function canUseWorkspaceAnalysis(): boolean {
-  if (!supabase) return false
   if (!snapshot.usage) return true
   return snapshot.usage.hasAccess
 }

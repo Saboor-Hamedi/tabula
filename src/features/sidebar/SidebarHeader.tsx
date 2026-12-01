@@ -1,4 +1,3 @@
-import logoUrl from '../../assets/logo.png'
 import { Link } from '../../core/router'
 import { ROUTES } from '../../core/router/paths'
 import { CloseIcon } from '../common/Icons'
@@ -20,7 +19,6 @@ export function SidebarHeader({ onClose, closable = false }: SidebarHeaderProps)
   return (
     <div className="sidebar-header">
       <Link className="brand header-brand" to={ROUTES.landing} aria-label="Lumina Tabula home">
-        <img src={logoUrl} alt="" className="header-brand-logo" />
         <span className="header-brand-name">Lumina Tabula</span>
       </Link>
 

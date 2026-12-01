@@ -19,7 +19,43 @@ export interface AuthSnapshot {
 
 type Listener = () => void
 
-let snapshot: AuthSnapshot = { user: null, profile: null, loading: true }
+/**
+ * Synchronously reads any cached Supabase user from localStorage on boot so the
+ * very first render after a page refresh already knows the signed-in user's ID
+ * and never flashes an empty guest workspace while `getSession()` resolves.
+ */
+export function readCachedSupabaseUser(): User | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const store = window.localStorage
+    if (!store) return null
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i)
+      if (!key || !key.startsWith('sb-') || !key.endsWith('-auth-token')) continue
+      const raw = store.getItem(key)
+      if (!raw) continue
+      const parsed = JSON.parse(raw) as {
+        user?: User
+        currentSession?: { user?: User }
+        session?: { user?: User }
+      } | null
+      const candidate =
+        parsed?.user ?? parsed?.currentSession?.user ?? parsed?.session?.user ?? null
+      if (candidate && typeof candidate.id === 'string' && candidate.id.length > 0) {
+        return candidate
+      }
+    }
+  } catch {
+    // Ignore storage parse or security errors
+  }
+  return null
+}
+
+let snapshot: AuthSnapshot = {
+  user: readCachedSupabaseUser(),
+  profile: null,
+  loading: true,
+}
 const listeners = new Set<Listener>()
 
 /** The current session. The object identity only changes when it does. */

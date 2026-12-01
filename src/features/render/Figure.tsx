@@ -46,27 +46,12 @@ export function Figure({ name, children, onEdit, toolbarLeft }: FigureProps) {
 
   return (
     <figure className="figure">
-      <div className="figure-canvas" ref={containerRef}>
-        {children}
-      </div>
-
-      <figcaption className="figure-tools">
-        <div className="figure-tools-left" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          {toolbarLeft}
-          <a
-            href="https://tabula.app"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="figure-watermark"
-            title="Made with Lumina Tabula · Private Data Workbench"
-          >
-            Made with Lumina Tabula
-          </a>
-        </div>
+      <div className="figure-overlay-toolbar">
+        {toolbarLeft ? <div className="figure-tools-left">{toolbarLeft}</div> : null}
         <div className="figure-actions">
           <button type="button" className="tool-btn" onClick={handleCopy}>
             {status === 'copied' ? <CheckIcon size={13} /> : <ImageIcon size={13} />}
-            <span>{status === 'copied' ? 'Copied' : status === 'downloaded' ? 'Saved' : 'Copy image'}</span>
+            <span>{status === 'copied' ? 'Copied' : status === 'downloaded' ? 'Saved' : 'Copy'}</span>
           </button>
           <button type="button" className="tool-btn" onClick={handleDownload}>
             <DownloadIcon size={13} />
@@ -79,7 +64,10 @@ export function Figure({ name, children, onEdit, toolbarLeft }: FigureProps) {
             </button>
           ) : null}
         </div>
-      </figcaption>
+      </div>
+      <div className="figure-canvas" ref={containerRef}>
+        {children}
+      </div>
     </figure>
   )
 }

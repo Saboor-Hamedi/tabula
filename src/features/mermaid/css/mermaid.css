@@ -70,6 +70,7 @@
 /* Diagram Canvas / Image Box */
 .mermaid-diagram-canvas,
 .mermaid-image-box {
+  width: 100%;
   padding: var(--space-4);
   overflow-x: auto;
   display: flex;
@@ -81,10 +82,12 @@
 .mermaid-diagram {
   display: flex;
   justify-content: center;
+  width: 100%;
   max-width: 100%;
 }
 
 .mermaid-diagram svg {
+  width: 100%;
   max-width: 100%;
   height: auto;
 }

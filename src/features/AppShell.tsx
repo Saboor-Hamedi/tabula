@@ -20,7 +20,6 @@ import { useSessionActions, useSessionState } from './SessionProvider'
 import { Inspector } from './panel/Inspector'
 import { Sidebar } from './sidebar/Sidebar'
 import { SheetPicker } from './upload/SheetPicker'
-import { UploadZone } from './upload/UploadZone'
 
 const ReportView = lazy(() =>
   import('./report/ReportView').then((module) => ({ default: module.ReportView })),
@@ -63,7 +62,6 @@ function useMediaQuery(query: string): boolean {
 export function AppShell() {
   const { query, path, navigate } = useRouter()
   const {
-    activeSession,
     sidebarOpen,
     panelOpen,
     settingsOpen,
@@ -138,64 +136,79 @@ export function AppShell() {
 
   const gridClasses = [
     'app-grid',
-    sidebarInGrid ? 'has-sidebar' : '',
     panelInGrid ? 'has-panel' : '',
   ]
     .filter(Boolean)
     .join(' ')
 
   return (
-    <div className="app-shell is-workspace-shell" style={layoutStyle}>
-      <Header variant="workspace" />
-
-      <div className={gridClasses}>
-        {!panelOverlay ? (
-          sidebarInGrid ? (
-            <>
-              <Sidebar onClose={() => setSidebarOpen(false)} />
-              <ResizeHandle
-                side="left"
-                label="Resize datasets sidebar"
-                width={sidebarWidth}
-                min={SIDEBAR_WIDTH.min}
-                max={SIDEBAR_WIDTH.max}
-                onResize={updateSidebarWidth}
-              />
-            </>
-          ) : null
-        ) : mobilePane === 'sources' ? (
+    <div
+      className={`app-shell is-workspace-shell ${!panelOverlay ? 'has-full-height-sidebar' : ''}`}
+      style={layoutStyle}
+    >
+      {!panelOverlay ? (
+        <>
           <Sidebar
-            onClose={() => setMobilePane('chat')}
-            onSelectSessionComplete={() => setMobilePane('chat')}
+            collapsed={!sidebarInGrid}
+            onToggle={toggleSidebar}
+            onClose={() => setSidebarOpen(false)}
           />
-        ) : null}
+          {sidebarInGrid ? (
+            <ResizeHandle
+              side="left"
+              label="Resize datasets sidebar"
+              width={sidebarWidth}
+              min={SIDEBAR_WIDTH.min}
+              max={SIDEBAR_WIDTH.max}
+              onResize={updateSidebarWidth}
+            />
+          ) : null}
+        </>
+      ) : null}
 
-        {!panelOverlay || mobilePane === 'chat' ? (
-          <div className="app-main">
-            <main className="app-content">
-              {activeSession ? <Panel /> : <UploadZone />}
-            </main>
-          </div>
-        ) : null}
+      <div className="app-workspace-column">
+        <Header variant="workspace" />
 
-        {!panelOverlay ? (
-          panelInGrid ? (
-            <>
-              <ResizeHandle
-                side="right"
-                label="Resize studio panel"
-                width={panelWidth}
-                min={PANEL_WIDTH.min}
-                max={PANEL_WIDTH.max}
-                onResize={updatePanelWidth}
-              />
-              <Inspector />
-            </>
-          ) : null
-        ) : mobilePane === 'studio' ? (
-          <Inspector onSwitchToChat={() => setMobilePane('chat')} />
-        ) : null}
+        <div className={gridClasses}>
+          {panelOverlay && mobilePane === 'sources' ? (
+            <Sidebar
+              onClose={() => setMobilePane('chat')}
+              onSelectSessionComplete={() => setMobilePane('chat')}
+            />
+          ) : null}
+
+          {!panelOverlay || mobilePane === 'chat' ? (
+            <div className="app-main">
+              <main className="app-content">
+                <Panel />
+              </main>
+            </div>
+          ) : null}
+
+          {panelOverlay && mobilePane === 'studio' ? (
+            <Inspector onSwitchToChat={() => setMobilePane('chat')} />
+          ) : null}
+        </div>
       </div>
+
+      {!panelOverlay ? (
+        <>
+          {panelInGrid ? (
+            <ResizeHandle
+              side="right"
+              label="Resize studio panel"
+              width={panelWidth}
+              min={PANEL_WIDTH.min}
+              max={PANEL_WIDTH.max}
+              onResize={updatePanelWidth}
+            />
+          ) : null}
+          <Inspector
+            collapsed={!panelInGrid}
+            onToggle={() => (panelOpen ? closePanel() : openPanel())}
+          />
+        </>
+      ) : null}
 
       {panelOverlay ? (
         <nav className="workspace-mobile-nav" aria-label="Workspace panels">

@@ -1,22 +1,16 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { useRouter } from '../../core/router'
+import { Link, useRouter } from '../../core/router'
 import { ROUTES, userPath } from '../../core/router/paths'
 import { signOutAccount } from '../../core/supabase/signOut'
+import logoUrl from '../../assets/logo.png'
 import { useAuthUser, useProfile, useUserSlug } from '../auth/useProfile'
 import { BackTop } from '../common/BackTop'
-import {
-  PanelRightIcon,
-  SidebarIcon,
-  TrashIcon,
-} from '../common/Icons'
+import { SidebarIcon } from '../common/Icons'
 import { IconButton } from '../common/IconButton'
 import { useOnline } from '../common/useOnline'
-import {
-  SessionActionsContext,
-  SessionStateContext,
-} from '../session/sessionContext'
 import { Account } from './Account'
 import { Brand } from './Brand'
+import { HeaderSearch } from './HeaderSearch'
 import { Nav } from './Nav'
 
 /**
@@ -56,8 +50,6 @@ export function Header({
 }: HeaderProps) {
   const parentPublicHeaderProvided = useContext(PublicHeaderProvidedContext)
   const { navigate } = useRouter()
-  const session = useContext(SessionStateContext)
-  const actions = useContext(SessionActionsContext)
   const user = useAuthUser()
   const profile = useProfile()
   const userSlug = useUserSlug()
@@ -66,7 +58,6 @@ export function Header({
   const isWorkspace = variant === 'workspace'
   const isDashboard = variant === 'dashboard'
   const isPage = variant === 'page'
-  const canClearChat = isWorkspace && Boolean(session?.activeSession) && (session?.messages.length ?? 0) > 0
 
   const [scrolled, setScrolled] = useState(false)
 
@@ -91,21 +82,18 @@ export function Header({
       className={`app-header ${isWorkspace ? 'is-workspace' : isDashboard ? 'is-dashboard' : 'is-page'}${scrolled ? ' is-scrolled' : ''}`}
     >
       <div className="app-header-left">
-        {isWorkspace && session && actions ? (
-          <span className="workspace-header-toggle-desktop">
-            <IconButton
-              label={session.sidebarOpen ? 'Collapse sources' : 'Expand sources'}
-              active={session.sidebarOpen}
-              onClick={() => actions.toggleSidebar()}
-            >
-              <SidebarIcon size={16} />
-            </IconButton>
-          </span>
-        ) : null}
-
-        {!isWorkspace ? (
+        {isWorkspace ? (
+          <Link
+            to={ROUTES.landing}
+            className="workspace-header-logo-link"
+            aria-label="Lumina Tabula"
+            title="Lumina Tabula"
+          >
+            <img src={logoUrl} alt="Lumina Tabula" className="workspace-header-logo" />
+          </Link>
+        ) : (
           <Brand compact to={isDashboard ? userPath('/app', userSlug) : ROUTES.landing} />
-        ) : null}
+        )}
 
         {isDashboard && onToggleSidebar ? (
           <span className="dashboard-header-toggle">
@@ -119,7 +107,7 @@ export function Header({
           </span>
         ) : null}
 
-        {!online ? <span className="offline-pill">Offline</span> : null}
+        {!isWorkspace && !online ? <span className="offline-pill">Offline</span> : null}
       </div>
 
       {!isWorkspace && !isDashboard ? (
@@ -129,25 +117,7 @@ export function Header({
       ) : null}
 
       <div className="app-header-right">
-        {canClearChat && actions ? (
-          <IconButton label="Clear chat history" onClick={actions.requestClearChat}>
-            <TrashIcon size={16} />
-          </IconButton>
-        ) : null}
-
-        {isWorkspace && session && actions ? (
-          <span className="workspace-header-toggle-desktop">
-            <IconButton
-              label={session.panelOpen ? 'Collapse studio' : 'Expand studio'}
-              active={session.panelOpen}
-              onClick={() =>
-                session.panelOpen ? actions.closePanel() : actions.openPanel('notes')
-              }
-            >
-              <PanelRightIcon size={16} />
-            </IconButton>
-          </span>
-        ) : null}
+        {!isWorkspace ? <HeaderSearch /> : null}
 
         {!isWorkspace ? (
           <Account

@@ -10,10 +10,10 @@ import type {
 import type { PythonExecutionResult } from '../python'
 import { MAX_AGENT_STEPS } from '../constants'
 import { createDeepSeekModel, buildProviderOptions } from '../deepseek/client'
-import { getDuckDBHandle } from '../duckdb/initDuckDB'
+import { getDuckDBHandle, hasDuckDBHandle } from '../duckdb/initDuckDB'
 import { buildSystemPrompt } from './systemPrompt'
 import { createAgentTools } from './tools'
-import type { ToolContext } from './executeTool'
+import type { SaveDatasetReceipt, SaveDatasetRequest } from './datasetTools'
 import { extractStreamingCodeArg } from '../../tabula/utils/agentHelpers'
 
 export interface AgentTurnInput {
@@ -32,6 +32,7 @@ export interface AgentTurnInput {
   onTrace: (entry: ToolTraceEntry) => void
   onPythonResult?: (result: PythonExecutionResult) => void
   onCodeStep?: (step: ExecutedCodeStep) => void
+  onSaveDataset?: (request: SaveDatasetRequest) => Promise<SaveDatasetReceipt>
 }
 
 export interface AgentTurnResult {
@@ -209,11 +210,18 @@ export async function runAgentTurn({
   onTrace,
   onPythonResult,
   onCodeStep,
+  onSaveDataset,
 }: AgentTurnInput): Promise<AgentTurnResult> {
   let lastPythonResult: PythonExecutionResult | undefined
 
-  const toolContext: ToolContext = {
-    handle: getDuckDBHandle(),
+  const hasAvailableTables =
+    (Array.isArray(session?.tables) && session.tables.length > 0) ||
+    Boolean(allSessions?.some((s) => Array.isArray(s.tables) && s.tables.length > 0))
+  const canRunDataTools = hasAvailableTables && hasDuckDBHandle()
+
+  const tools = createAgentTools({
+    handle: canRunDataTools ? getDuckDBHandle() : null,
+    hasData: canRunDataTools,
     sessionId: session.id,
     schemaName: session.schemaName,
     primaryTable: session.primaryTable ?? undefined,
@@ -226,9 +234,8 @@ export async function runAgentTurn({
       onPythonResult?.(pyResult)
     },
     onCodeStep,
-  }
-
-  const tools = createAgentTools(toolContext)
+    onSaveDataset,
+  })
 
   let streamError: Error | null = null
 
@@ -243,8 +250,7 @@ export async function runAgentTurn({
       digestBySession,
     }),
     messages: toModelMessages(history, userText, hiddenContext),
-    tools,
-    stopWhen: stepCountIs(MAX_AGENT_STEPS),
+    ...(tools ? { tools, stopWhen: stepCountIs(MAX_AGENT_STEPS) } : {}),
     abortSignal: signal,
     maxRetries: 1,
     providerOptions: buildProviderOptions(model),
@@ -337,7 +343,9 @@ export async function runAgentTurn({
         .reverse()
         .find((s) => s.text?.trim() && (!s.toolCalls || s.toolCalls.length === 0))
       const lastTextStep = [...steps].reverse().find((s) => s.text?.trim())
-      if (lastFinalStep?.text?.trim()) {
+      if (safeFinal.length > (lastFinalStep?.text?.trim().length ?? 0)) {
+        answer = finalText
+      } else if (lastFinalStep?.text?.trim()) {
         answer = lastFinalStep.text
       } else if (safeFinal.length > 0) {
         answer = finalText

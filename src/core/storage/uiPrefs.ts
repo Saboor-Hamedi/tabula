@@ -25,8 +25,21 @@ function writeFlag(key: string, value: boolean): void {
   }
 }
 
-export const SIDEBAR_WIDTH = { min: 200, max: 420, default: 268 } as const
-export const PANEL_WIDTH = { min: 240, max: 520, default: 320 } as const
+export const SIDEBAR_WIDTH = { min: 180, max: 420, default: 250 } as const
+export const PANEL_WIDTH = { min: 180, max: 520, default: 250 } as const
+
+const WIDTH_MIGRATION_KEY = 'data-agent:ui:width-250px-v1'
+
+function ensureDefaultWidthMigration(): void {
+  try {
+    if (window.localStorage.getItem(WIDTH_MIGRATION_KEY) === '1') return
+    window.localStorage.removeItem(STORAGE_KEYS.sidebarWidth)
+    window.localStorage.removeItem(STORAGE_KEYS.panelWidth)
+    window.localStorage.setItem(WIDTH_MIGRATION_KEY, '1')
+  } catch {
+    // Ignore storage access errors in private browsing.
+  }
+}
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.round(value)))
@@ -34,6 +47,7 @@ function clamp(value: number, min: number, max: number): number {
 
 function readWidth(key: string, fallback: number, min: number, max: number): number {
   try {
+    ensureDefaultWidthMigration()
     const raw = window.localStorage.getItem(key)
     if (raw === null) return fallback
     const parsed = Number(raw)

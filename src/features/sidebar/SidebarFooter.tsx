@@ -142,12 +142,13 @@ export function SidebarFooter() {
           type="button"
           className="sidebar-account-btn"
           onClick={() => navigate(ROUTES.signIn)}
-          title="Sign in"
+          title="Free Guest Trial — Sign in or create a free account"
         >
           <span className="sidebar-account-avatar">
             <UserIcon size={12} />
           </span>
           <span className="sidebar-account-name">Guest</span>
+          <span className="account-menu-tier-pill is-free">Free</span>
         </button>
       )}
 

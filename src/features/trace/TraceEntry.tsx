@@ -25,7 +25,13 @@ export function TraceEntry({ entry }: { entry: ToolTraceEntry }) {
       ? 'Checked columns'
       : entry.toolName === 'run_python'
         ? 'Built chart & summary'
-        : 'Calculated numbers'
+        : entry.toolName === 'search_web'
+          ? 'Searched web & trends'
+          : entry.toolName === 'scrape_website'
+            ? 'Scraped website'
+            : entry.toolName === 'save_dataset'
+              ? 'Saved dataset to Excel'
+              : 'Calculated numbers'
 
   return (
     <div className={`trace-entry is-${entry.status}`}>

@@ -26,7 +26,7 @@ export function getWorkspaceScope(explicitUserId?: string | null): string | null
     return clean ? `user_${clean}` : null
   }
   if (supabase !== null) {
-    return null
+    return 'guest'
   }
   return 'local'
 }

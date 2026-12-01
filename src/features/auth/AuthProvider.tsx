@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { User, Session } from '@supabase/supabase-js'
 import { supabase, isSupabaseConfigured } from '../../core/supabase/client'
-import { setAuthState } from '../../core/supabase/session'
+import { readCachedSupabaseUser, setAuthState } from '../../core/supabase/session'
 import { signOutAccount } from '../../core/supabase/signOut'
 import { clearUsageState, refreshUsage } from '../../core/supabase/usage'
 import type { AppRole, PricingTier, UserProfile } from '../../core/supabase/types'
@@ -16,7 +16,7 @@ import { AuthContext, type AuthState } from './context'
  */
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null)
+  const [user, setUser] = useState<User | null>(() => readCachedSupabaseUser())
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<UserProfile | null>(null)
   const [loading, setLoading] = useState(() => isSupabaseConfigured)

@@ -16,10 +16,9 @@ import {
   DownloadIcon,
   ExternalIcon,
   PencilIcon,
-  PlayIcon,
-  RefreshIcon,
   SendIcon,
 } from '../common/Icons'
+import { GlobalActionsDropdown } from '../common/GlobalActionsDropdown'
 import { FigureLightbox } from '../common/FigureLightbox'
 import {
   cleanCodeError,
@@ -80,7 +79,6 @@ export function CodeBlock({
   const askInputRef = useRef<HTMLInputElement>(null)
 
   // Execution & copy state
-  const [copied, setCopied] = useState(false)
   const [copiedStdout, setCopiedStdout] = useState(false)
   const [copiedImgIdx, setCopiedImgIdx] = useState<number | null>(null)
   const [runningThis, setRunningThis] = useState(false)
@@ -325,7 +323,7 @@ export function CodeBlock({
           isEditing ? 'is-editing-mode' : ''
         } ${isCollapsed ? 'is-collapsed' : ''}`}
       >
-        {/* Minimal, Uncrowded Header Bar — No technical names, titles, or line counts */}
+        {/* Minimal, Uncrowded Header Bar — No shaking badges; all actions live in the GlobalActionsDropdown */}
         <div className="code-block-header">
           <button
             type="button"
@@ -341,79 +339,26 @@ export function CodeBlock({
             <span className="code-block-lang-label">
               {isCollapsed ? 'Show code' : 'Hide code'}
             </span>
-            {isLiveRunning ? (
-              <span className="code-live-pill">
-                <span className="spinner spinner-small" />
-                <span>Running…</span>
-              </span>
-            ) : null}
-            {isModified ? (
-              <span className="code-block-edited-tag" title="Modified from original">
-                edited
-              </span>
-            ) : null}
           </button>
 
-          <div className="code-block-actions">
-            {sessionActions && isExecutable ? (
-              <button
-                type="button"
-                className={`code-tool-btn ${isAskingAgent ? 'is-active-btn' : ''}`}
-                onClick={() => setIsAskingAgent((prev) => !prev)}
-                title="Ask agent to edit or fix this code"
-              >
-                <SendIcon size={11} />
-                <span>Ask to edit</span>
-              </button>
-            ) : null}
-
-            {isExecutable ? (
-              <button
-                type="button"
-                className={`code-tool-btn ${isEditing ? 'is-active-btn' : ''}`}
-                onClick={handleToggleEdit}
-                title={isEditing ? 'Done editing' : 'Edit code in place'}
-              >
-                {isEditing ? <CheckIcon size={11} /> : <PencilIcon size={11} />}
-                <span>{isEditing ? 'Done' : 'Edit'}</span>
-              </button>
-            ) : null}
-
-            {isModified ? (
-              <button
-                type="button"
-                className="code-tool-btn"
-                onClick={handleReset}
-                title="Reset to original code"
-              >
-                <RefreshIcon size={11} />
-                <span>Reset</span>
-              </button>
-            ) : null}
-
-            {sessionActions && isExecutable ? (
-              <button
-                type="button"
-                className={`code-run-btn ${isLiveRunning ? 'is-running' : ''}`}
-                onClick={handleRun}
-                disabled={isLiveRunning || (isPython && sessionState?.pythonStatus === 'running')}
-                title="Execute code and display results below (Ctrl+Enter)"
-              >
-                <PlayIcon size={11} />
-                <span>{isLiveRunning ? 'Running…' : 'Run'}</span>
-              </button>
-            ) : null}
-
-            <button
-              type="button"
-              className="code-copy-btn"
-              onClick={() => handleCopy(displayCode, setCopied)}
-              title="Copy code to clipboard"
-            >
-              {copied ? <CheckIcon size={11} /> : <CopyIcon size={11} />}
-              <span>{copied ? 'Copied' : 'Copy'}</span>
-            </button>
-          </div>
+          <GlobalActionsDropdown
+            variant="code"
+            code={displayCode}
+            languageLabel={languageLabel}
+            isExecutable={isExecutable}
+            isEditing={isEditing}
+            isModified={isModified}
+            isLiveRunning={isLiveRunning}
+            isAskingAgent={isAskingAgent}
+            disableRun={isPython && sessionState?.pythonStatus === 'running'}
+            table={activeTable}
+            images={activeImages}
+            stdout={activeStdout}
+            onToggleAskAgent={() => setIsAskingAgent((prev) => !prev)}
+            onToggleEditCode={handleToggleEdit}
+            onResetCode={handleReset}
+            onRunCode={() => void handleRun()}
+          />
         </div>
 
         {/* Inline "Ask Agent to Edit" Prompt Bar */}
@@ -524,44 +469,39 @@ export function CodeBlock({
             </div>
           ) : null}
 
-          {/* Generated Figures / Plots */}
+          {/* Generated Figures / Plots — Full width with hover-only corner actions (no header bar) */}
           {activeImages.length > 0 ? (
             <div className={`code-under-figures ${activeImages.length >= 2 ? 'is-multi' : ''}`}>
               {activeImages.map((dataUrl, idx) => (
                 <div key={idx} className="code-figure-card">
-                  <div className="code-figure-head">
-                    <span className="code-figure-title">
-                      {activeImages.length === 1 && purpose ? purpose : `Figure ${idx + 1}`}
-                    </span>
-                    <div className="code-figure-actions">
-                      <button
-                        type="button"
-                        className="tool-btn"
-                        onClick={() => handleCopyImage(dataUrl, idx)}
-                        title="Copy figure image to clipboard"
-                      >
-                        {copiedImgIdx === idx ? <CheckIcon size={11} /> : <CopyIcon size={11} />}
-                        <span>{copiedImgIdx === idx ? 'Copied' : 'Copy'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="tool-btn"
-                        onClick={() => setLightboxImg({ url: dataUrl, index: idx })}
-                        title="Zoom figure in full screen"
-                      >
-                        <ExternalIcon size={11} />
-                        <span>Zoom</span>
-                      </button>
-                      <button
-                        type="button"
-                        className="tool-btn"
-                        onClick={() => handleDownloadImage(dataUrl, idx)}
-                        title="Download high-resolution PNG"
-                      >
-                        <DownloadIcon size={11} />
-                        <span>PNG</span>
-                      </button>
-                    </div>
+                  <div className="code-figure-overlay-actions">
+                    <button
+                      type="button"
+                      className="tool-btn"
+                      onClick={() => handleCopyImage(dataUrl, idx)}
+                      title="Copy figure image to clipboard"
+                    >
+                      {copiedImgIdx === idx ? <CheckIcon size={11} /> : <CopyIcon size={11} />}
+                      <span>{copiedImgIdx === idx ? 'Copied' : 'Copy'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="tool-btn"
+                      onClick={() => setLightboxImg({ url: dataUrl, index: idx })}
+                      title="Zoom figure in full screen"
+                    >
+                      <ExternalIcon size={11} />
+                      <span>Zoom</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="tool-btn"
+                      onClick={() => handleDownloadImage(dataUrl, idx)}
+                      title="Download high-resolution PNG"
+                    >
+                      <DownloadIcon size={11} />
+                      <span>PNG</span>
+                    </button>
                   </div>
                   <button
                     type="button"

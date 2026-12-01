@@ -26,7 +26,40 @@ const GUEST_WINDOW_MS = 24 * 60 * 60 * 1000
 const MAX_USER_PROMPT_WORDS = 300
 const MAX_USER_PROMPT_CHARS = 3000
 const UNSAFE_PROMPT_RE =
-  /(?:javascript:|vbscript:|file:\/\/|data:text\/html|<\s*\/?\s*(?:script|iframe|object|embed|svg|link|meta)\b|on(?:error|load|click|mouseover|focus)\s*=|\beval\s*\(|document\.cookie|window\.location|https?:\/\/[^\s]+|\bwww\.[a-z0-9-]+(?:\.[a-z0-9-]+)+|\b(?:127\.0\.0\.1|169\.254\.169\.254|0\.0\.0\.0|localhost)(?::\d+)?)/i
+  /(?:javascript:|vbscript:|file:\/\/|data:text\/html|<\s*\/?\s*(?:script|iframe|object|embed|svg|link|meta)\b|on(?:error|load|click|mouseover|focus)\s*=|\beval\s*\(|document\.cookie|window\.location|\b(?:127\.\d{1,3}\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|0\.0\.0\.0|localhost)(?::\d+)?)/i
+
+const URL_CANDIDATE_RE =
+  /(?:https?:\/\/[^\s<>"'`]+|\bwww\.[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:\/[^\s<>"'`]*)?)/gi
+
+function hasUnsafePublicUrl(text: string): boolean {
+  const matches = text.match(URL_CANDIDATE_RE)
+  if (!matches) return false
+  if (matches.length > 5) return true
+  for (const raw of matches) {
+    const cleaned = raw.replace(/[),.;!?]+$/, '')
+    const normalized = /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`
+    try {
+      const parsed = new URL(normalized)
+      const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return true
+      if (parsed.username || parsed.password) return true
+      if (
+        !host ||
+        !host.includes('.') ||
+        host === 'localhost' ||
+        host.endsWith('.localhost') ||
+        host.endsWith('.local') ||
+        host.endsWith('.internal') ||
+        host === 'metadata.google.internal'
+      ) {
+        return true
+      }
+    } catch {
+      return true
+    }
+  }
+  return false
+}
 
 function extractLastUserText(messages: unknown): string {
   if (!Array.isArray(messages)) return ''
@@ -168,7 +201,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
   let isAdminUser = false
   let tokensRemaining = 0
 
-  if (authHeader.startsWith('Bearer ')) {
+  const isAnonBearer = authHeader === `Bearer ${supabaseAnonKey}`
+
+  if (authHeader.startsWith('Bearer ') && !isAnonBearer) {
     // 1a. Verify signed-in user JWT.
     const supabaseUserClient = createClient(supabaseUrl, supabaseAnonKey, {
       global: { headers: { Authorization: authHeader } },
@@ -180,108 +215,108 @@ Deno.serve(async (req: Request): Promise<Response> => {
       error: authError,
     } = await supabaseUserClient.auth.getUser()
 
-    if (authError || !user) {
+    if ((authError || !user) && !UUID_RE.test(guestHeader)) {
       return jsonResponse(req, { error: 'Unauthorized: invalid or expired session.' }, 401)
     }
 
-    userId = user.id
-    isGuest = Boolean((user as { is_anonymous?: boolean }).is_anonymous)
+    if (user) {
+      userId = user.id
+      isGuest = Boolean((user as { is_anonymous?: boolean }).is_anonymous)
 
-    const [profileRes, subRes, balanceRes] = await Promise.all([
-      supabaseAdmin
-        .from('profiles')
-        .select('role, tier, is_suspended, suspended_reason')
-        .eq('id', user.id)
-        .maybeSingle(),
-      supabaseAdmin
-        .from('subscriptions')
-        .select('tier, status, trial_ends_at, current_period_end')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle(),
-      supabaseAdmin
-        .from('user_balances')
-        .select('tokens_remaining')
-        .eq('user_id', user.id)
-        .maybeSingle(),
-    ])
+      const [profileRes, subRes, balanceRes] = await Promise.all([
+        supabaseAdmin
+          .from('profiles')
+          .select('role, tier, is_suspended, suspended_reason')
+          .eq('id', user.id)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('subscriptions')
+          .select('tier, status, trial_ends_at, current_period_end')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        supabaseAdmin
+          .from('user_balances')
+          .select('tokens_remaining')
+          .eq('user_id', user.id)
+          .maybeSingle(),
+      ])
 
-    if (balanceRes.error) {
-      return jsonResponse(req, { error: 'Failed to check token balance.' }, 500)
+      const profileRow = profileRes.data as {
+        role?: string | null
+        tier?: string | null
+        is_suspended?: boolean | null
+        suspended_reason?: string | null
+      } | null
+
+      const subRow = subRes.data as {
+        tier?: string | null
+        status?: string | null
+        trial_ends_at?: string | null
+        current_period_end?: string | null
+      } | null
+
+      isAdminUser = !isGuest && profileRow?.role === 'admin'
+
+      if (!isAdminUser && profileRow?.is_suspended) {
+        return jsonResponse(
+          req,
+          {
+            error:
+              profileRow.suspended_reason ||
+              'Your account has been suspended by an administrator.',
+            code: 'ACCOUNT_SUSPENDED',
+            tokens_remaining: 0,
+          },
+          403,
+        )
+      }
+
+      const effectiveTier = subRow?.tier ?? profileRow?.tier ?? 'free'
+      const periodEndIso = subRow?.current_period_end ?? subRow?.trial_ends_at ?? null
+      const periodExpired =
+        !isAdminUser &&
+        !isGuest &&
+        (subRow?.status === 'canceled' ||
+          (periodEndIso !== null && Date.parse(periodEndIso) <= Date.now()))
+
+      if (periodExpired) {
+        return jsonResponse(
+          req,
+          {
+            error:
+              effectiveTier === 'pro' || effectiveTier === 'enterprise'
+                ? 'Your 1-month Pro period has ended. Upgrade to Lumina Tabula Pro to continue.'
+                : 'Your 7-day free trial has ended. Upgrade to Lumina Tabula Pro to continue.',
+            code: 'TRIAL_EXPIRED',
+            tokens_remaining: 0,
+          },
+          402,
+        )
+      }
+
+      const defaultTokens = isGuest
+        ? GUEST_ID_TOKEN_LIMIT
+        : effectiveTier === 'enterprise'
+          ? 25_000_000
+          : effectiveTier === 'pro'
+            ? 5_000_000
+            : 250_000
+
+      tokensRemaining = isAdminUser
+        ? 50_000_000
+        : (balanceRes.data?.tokens_remaining ?? defaultTokens)
+
+      if (!balanceRes.data && !isAdminUser) {
+        void supabaseAdmin
+          .from('user_balances')
+          .upsert({ user_id: user.id, tokens_remaining: defaultTokens }, { onConflict: 'user_id' })
+      }
     }
+  }
 
-    const profileRow = profileRes.data as {
-      role?: string | null
-      tier?: string | null
-      is_suspended?: boolean | null
-      suspended_reason?: string | null
-    } | null
-
-    const subRow = subRes.data as {
-      tier?: string | null
-      status?: string | null
-      trial_ends_at?: string | null
-      current_period_end?: string | null
-    } | null
-
-    isAdminUser = !isGuest && profileRow?.role === 'admin'
-
-    if (!isAdminUser && profileRow?.is_suspended) {
-      return jsonResponse(
-        req,
-        {
-          error:
-            profileRow.suspended_reason ||
-            'Your account has been suspended by an administrator.',
-          code: 'ACCOUNT_SUSPENDED',
-          tokens_remaining: 0,
-        },
-        403,
-      )
-    }
-
-    const effectiveTier = subRow?.tier ?? profileRow?.tier ?? 'free'
-    const periodEndIso = subRow?.current_period_end ?? subRow?.trial_ends_at ?? null
-    const periodExpired =
-      !isAdminUser &&
-      !isGuest &&
-      (subRow?.status === 'canceled' ||
-        (periodEndIso !== null && Date.parse(periodEndIso) <= Date.now()))
-
-    if (periodExpired) {
-      return jsonResponse(
-        req,
-        {
-          error:
-            effectiveTier === 'pro' || effectiveTier === 'enterprise'
-              ? 'Your 1-month Pro period has ended. Upgrade to Lumina Tabula Pro to continue.'
-              : 'Your 7-day free trial has ended. Upgrade to Lumina Tabula Pro to continue.',
-          code: 'TRIAL_EXPIRED',
-          tokens_remaining: 0,
-        },
-        402,
-      )
-    }
-
-    const defaultTokens = isGuest
-      ? GUEST_ID_TOKEN_LIMIT
-      : effectiveTier === 'enterprise'
-        ? 25_000_000
-        : effectiveTier === 'pro'
-          ? 5_000_000
-          : 250_000
-
-    tokensRemaining = isAdminUser
-      ? 50_000_000
-      : (balanceRes.data?.tokens_remaining ?? defaultTokens)
-
-    if (!balanceRes.data && !isAdminUser) {
-      await supabaseAdmin
-        .from('user_balances')
-        .upsert({ user_id: user.id, tokens_remaining: defaultTokens }, { onConflict: 'user_id' })
-    }
-  } else if (UUID_RE.test(guestHeader)) {
+  if (!userId && UUID_RE.test(guestHeader)) {
     // 1b. No-login guest trial: enforce BOTH guest_id balance AND server-side IP-hash daily cap
     // so clearing localStorage, cookies, or using Incognito cannot reset free guest tokens.
     guestId = guestHeader
@@ -303,26 +338,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
         .maybeSingle(),
     ])
 
-    if (guestRes.error || ipRes.error) {
-      return jsonResponse(
-        req,
-        {
-          error: 'Sign in or create a free account to continue.',
-          code: 'GUEST_LIMIT_REACHED',
-          tokens_remaining: 0,
-        },
-        403,
-      )
-    }
-
     const nowIso = new Date().toISOString()
-    const idRemaining = guestRes.data?.tokens_remaining ?? GUEST_ID_TOKEN_LIMIT
+    const idRemaining =
+      !guestRes.error && typeof guestRes.data?.tokens_remaining === 'number'
+        ? guestRes.data.tokens_remaining
+        : GUEST_ID_TOKEN_LIMIT
 
     const ipWindowExpired =
+      ipRes.error ||
       !ipRes.data?.window_started_at ||
       Date.now() - Date.parse(ipRes.data.window_started_at) >= GUEST_WINDOW_MS
 
-    if (!ipRes.data || ipWindowExpired) {
+    if (ipRes.error || !ipRes.data || ipWindowExpired) {
       guestIpRemaining = GUEST_IP_DAILY_TOKEN_LIMIT
     } else {
       guestIpRemaining = ipRes.data.tokens_remaining
@@ -330,7 +357,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     // Do not block the DeepSeek call with initial upserts; persist in background.
     const initWrites: Promise<unknown>[] = []
-    if (!guestRes.data) {
+    if (!guestRes.error && !guestRes.data) {
       initWrites.push(
         supabaseAdmin
           .from('guest_balances')
@@ -340,7 +367,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
           ),
       )
     }
-    if (!ipRes.data || ipWindowExpired) {
+    if (!ipRes.error && (!ipRes.data || ipWindowExpired)) {
       initWrites.push(
         supabaseAdmin.from('guest_ip_limits').upsert(
           {
@@ -358,7 +385,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     tokensRemaining = Math.min(idRemaining, guestIpRemaining)
-  } else {
+  } else if (!userId) {
     return jsonResponse(req, { error: 'Missing or invalid Authorization header.' }, 401)
   }
 
@@ -400,10 +427,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
         400,
       )
     }
-    if (UNSAFE_PROMPT_RE.test(latestUserText)) {
+    if (UNSAFE_PROMPT_RE.test(latestUserText) || hasUnsafePublicUrl(latestUserText)) {
       return jsonResponse(
         req,
-        { error: 'Links and scripts are not allowed in questions. Please ask in plain text.' },
+        { error: 'Unsafe scripts, private/local URLs, or invalid links are not allowed.' },
         400,
       )
     }

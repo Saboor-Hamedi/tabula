@@ -2,13 +2,15 @@ import { useState } from 'react'
 import { Link, useRouter } from '../../../core/router'
 import type { LuminaDocRecord } from '../api/docs'
 import { buildSidebarGroups } from '../content'
+import { HeartIcon } from './DonationModal'
 
 export interface SidebarProps {
   mobileOpen: boolean
   dbDocsMap?: Record<string, LuminaDocRecord>
+  onOpenDonate: () => void
 }
 
-export function Sidebar({ mobileOpen, dbDocsMap = {} }: SidebarProps) {
+export function Sidebar({ mobileOpen, dbDocsMap = {}, onOpenDonate }: SidebarProps) {
   const { path } = useRouter()
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
 
@@ -62,6 +64,18 @@ export function Sidebar({ mobileOpen, dbDocsMap = {} }: SidebarProps) {
           )
         })}
       </nav>
+
+      <div className="lumina-sidebar-foot">
+        <button
+          type="button"
+          className="lumina-sidebar-donate-btn"
+          onClick={onOpenDonate}
+          title="Support Lumina via PayPal"
+        >
+          <HeartIcon size={12} />
+          <span>Donate</span>
+        </button>
+      </div>
     </aside>
   )
 }

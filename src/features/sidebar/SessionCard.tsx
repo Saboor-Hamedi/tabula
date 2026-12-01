@@ -1,11 +1,12 @@
+import { memo } from 'react'
 import type { Session } from '../../core/types'
-import { formatCount, formatRelativeTime } from '../../core/utils/format'
-import { ExternalIcon, SheetIcon } from '../common/Icons'
+import { formatCount } from '../../core/utils/format'
+import { ExternalIcon } from '../common/Icons'
 import { DeleteSessionButton } from '../session/DeleteSessionButton'
 import { useSessionActions } from '../SessionProvider'
 
 /**
- * One dataset row in the sidebar.
+ * One session/dataset row in the sidebar.
  */
 
 export interface SessionCardProps {
@@ -14,12 +15,23 @@ export interface SessionCardProps {
   onSelect: (sessionId: string) => void
 }
 
-export function SessionCard({ session, active, onSelect }: SessionCardProps) {
+export const SessionCard = memo(function SessionCard({ session, active, onSelect }: SessionCardProps) {
   const { openSpreadsheet } = useSessionActions()
   const totalRows = (session?.tables ?? []).reduce((total, table) => total + (table?.rowCount ?? 0), 0)
+  const isChatOnly = session.fileType === 'chat' && totalRows === 0
+
+  const canDragToChat = (session.tables?.length ?? 0) > 0
 
   return (
-    <div className={`session-card ${active ? 'is-active' : ''}`}>
+    <div
+      className={`session-card ${active ? 'is-active' : ''}`}
+      draggable={canDragToChat}
+      onDragStart={(e) => {
+        if (!canDragToChat) return
+        e.dataTransfer.setData('application/x-tabula-session-id', session.id)
+        e.dataTransfer.effectAllowed = 'copy'
+      }}
+    >
       <button
         type="button"
         className="session-card-main"
@@ -27,17 +39,11 @@ export function SessionCard({ session, active, onSelect }: SessionCardProps) {
         aria-current={active ? 'true' : undefined}
         title={session.fileName}
       >
-        <span className="session-icon" aria-hidden>
-          <SheetIcon size={15} />
-        </span>
         <span className="session-copy">
           <span className="session-name">{session.fileName}</span>
           <span className="session-meta">
-            {session.fileType.toUpperCase()}
-            <span className="dot" />
-            {formatCount(totalRows)} rows
-            <span className="dot" />
-            {formatRelativeTime(session.uploadedAt)}
+            <span className="session-badge">{isChatOnly ? 'CHAT' : session.fileType.toUpperCase()}</span>
+            {!isChatOnly ? <span>{formatCount(totalRows)} rows</span> : null}
           </span>
         </span>
       </button>
@@ -67,4 +73,4 @@ export function SessionCard({ session, active, onSelect }: SessionCardProps) {
       </div>
     </div>
   )
-}
+})

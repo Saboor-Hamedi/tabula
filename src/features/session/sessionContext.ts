@@ -52,8 +52,11 @@ export interface SessionState {
 export interface SessionActions {
   uploadFile: (file: File) => Promise<void>
   uploadFiles: (files: File[]) => Promise<void>
+  attachSessionFile: (sourceSessionId: string) => Promise<void>
+  newChat: () => void
   selectSession: (sessionId: string) => void
   deleteSession: (sessionId: string) => Promise<void>
+  clearAllLocalData: () => Promise<void>
   sendMessage: (text: string, options?: { hiddenContext?: string }) => Promise<void>
   stopStreaming: () => void
   openSettings: () => void
