@@ -1,7 +1,19 @@
 import { useMemo, useRef } from 'react'
+import { BUSINESS_PLAYBOOKS, type BusinessPlaybook } from '../../core/agent/playbooks'
 import { ACCEPTED_EXTENSIONS } from '../../core/constants'
 import { formatCount } from '../../core/utils/format'
-import { CheckIcon, ExternalIcon, SheetIcon, SparklesIcon, TableIcon, UploadIcon } from '../common/Icons'
+import {
+  ActivityIcon,
+  BarChartIcon,
+  CheckIcon,
+  ExternalIcon,
+  GlobeIcon,
+  SheetIcon,
+  SparklesIcon,
+  TableIcon,
+  UploadIcon,
+  ZapIcon,
+} from '../common/Icons'
 import { useSessionActions, useSessionState } from '../SessionProvider'
 
 /**
@@ -90,6 +102,23 @@ export function FilePanel() {
     void sendMessage(
       'Analyze this dataset thoroughly and write a comprehensive, full-fledged analytical report with an executive summary, key performance breakdowns vs. benchmarks, top and bottom performers, a comparison chart, and actionable recommendations.',
     )
+  }
+
+  const handleRunPlaybook = (playbook: BusinessPlaybook) => {
+    if (isStreaming) return
+    void sendMessage(
+      playbook.buildPrompt({
+        fileName: activeSession?.fileName,
+        tableCount: userTables.length,
+      }),
+    )
+  }
+
+  const renderPlaybookIcon = (icon: BusinessPlaybook['icon']) => {
+    if (icon === 'sales') return <BarChartIcon size={13} />
+    if (icon === 'competitor') return <GlobeIcon size={13} />
+    if (icon === 'cashflow') return <ActivityIcon size={13} />
+    return <ZapIcon size={13} />
   }
 
   const handleAnalyzeColumn = (columnName: string) => {
@@ -226,6 +255,30 @@ export function FilePanel() {
           </div>
         </div>
       ) : null}
+
+      <div className="file-playbooks">
+        <div className="file-playbooks-head">
+          <span className="file-playbooks-title">1-Click Business Playbooks</span>
+        </div>
+        <div className="file-playbooks-grid">
+          {BUSINESS_PLAYBOOKS.map((playbook) => (
+            <button
+              key={playbook.id}
+              type="button"
+              className="file-playbook-card"
+              disabled={isStreaming}
+              onClick={() => handleRunPlaybook(playbook)}
+              title={playbook.subtitle}
+            >
+              <span className="file-playbook-icon">{renderPlaybookIcon(playbook.icon)}</span>
+              <span className="file-playbook-copy">
+                <span className="file-playbook-name">{playbook.title}</span>
+                <span className="file-playbook-sub">{playbook.subtitle}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="file-tables">
         {visibleDigestTables.map((table) => (

@@ -2,11 +2,13 @@ import { memo, useRef, useState } from 'react'
 import type { ChatMessage, ToolTraceEntry } from '../../../core/types'
 import { openPricingModal } from '../../../core/supabase/usage'
 import { formatCompact, formatTime } from '../../../core/utils/format'
-import { ArrowRightIcon } from '../../common/Icons'
+import { ArrowRightIcon, ShareIcon } from '../../common/Icons'
 import { GlobalActionsDropdown } from '../../common/GlobalActionsDropdown'
 import { FigureLightbox } from '../../common/FigureLightbox'
 import { useIsAdmin } from '../../auth/useProfile'
 import { Composer, Publish } from '../../posts'
+import { createShareableReport, deriveReportTitle } from '../../../core/share/sharedReports'
+import { ShareReportModal } from '../../share/ShareReportModal'
 import { useSessionActions } from '../../SessionProvider'
 import { copyRichAnswer } from '../lib/copyAnswer'
 import { Renderer } from './Renderer'
@@ -77,6 +79,7 @@ export const Bubble = memo(function Bubble({
   const { editFigure, sendMessage, saveToNotes } = useSessionActions()
   const isAdmin = useIsAdmin()
   const [composing, setComposing] = useState(false)
+  const [sharing, setSharing] = useState(false)
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const content = typeof message.content === 'string' ? message.content : ''
@@ -91,6 +94,29 @@ export const Bubble = memo(function Bubble({
 
   const handleSaveToNotes = () => {
     saveToNotes(content)
+  }
+
+  const handleShare = async () => {
+    const title = deriveReportTitle(content, datasetName)
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        const result = await createShareableReport({
+          title,
+          datasetName,
+          content,
+          images: message.images,
+        })
+        await navigator.share({
+          title,
+          text: `${title} — Analyzed with Lumina Tabula`,
+          url: result.url,
+        })
+        return
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return
+      }
+    }
+    setSharing(true)
   }
 
   if (isUser) {
@@ -182,6 +208,18 @@ export const Bubble = memo(function Bubble({
             <time className="message-time">{formatTime(message.createdAt)}</time>
           </div>
           <div className="message-tools-right">
+            {content.trim().length > 0 ? (
+              <button
+                type="button"
+                className="message-share-btn"
+                onClick={() => void handleShare()}
+                title="Share report via WhatsApp, social apps, or link"
+                aria-label="Share report"
+              >
+                <ShareIcon size={13} />
+                <span>Share</span>
+              </button>
+            ) : null}
             <GlobalActionsDropdown
               variant="response"
               message={message}
@@ -207,6 +245,16 @@ export const Bubble = memo(function Bubble({
           message={message}
           datasetName={datasetName}
           onClose={() => setComposing(false)}
+        />
+      ) : null}
+
+      {sharing ? (
+        <ShareReportModal
+          open={sharing}
+          content={content}
+          images={message.images}
+          datasetName={datasetName}
+          onClose={() => setSharing(false)}
         />
       ) : null}
     </article>

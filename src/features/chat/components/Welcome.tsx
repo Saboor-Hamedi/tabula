@@ -1,4 +1,5 @@
 import { memo, useMemo } from 'react'
+import { BUSINESS_PLAYBOOKS, type BusinessPlaybook } from '../../../core/agent/playbooks'
 import {
   buildLocalSuggestions,
   findDimensions,
@@ -7,7 +8,16 @@ import {
   humanizeColumn,
 } from '../../../core/agent/suggestions'
 import { formatCount } from '../../../core/utils/format'
-import { ActivityIcon, ArrowUpIcon, FileIcon, SearchIcon, TableIcon } from '../../common/Icons'
+import {
+  ActivityIcon,
+  ArrowUpIcon,
+  BarChartIcon,
+  FileIcon,
+  GlobeIcon,
+  SearchIcon,
+  TableIcon,
+  ZapIcon,
+} from '../../common/Icons'
 import { MarkdownText } from '../../render/MarkdownText'
 import { useSessionActions, useSessionState } from '../../SessionProvider'
 
@@ -173,10 +183,54 @@ export const Welcome = memo(function Welcome() {
   }
 
   const { paragraph, starters } = summary
+  const userTableCount = (activeSession?.tables ?? []).filter((t) => !t.generated).length
+  const getPlaybookIcon = (icon: BusinessPlaybook['icon']) => {
+    if (icon === 'sales') return BarChartIcon
+    if (icon === 'competitor') return GlobeIcon
+    if (icon === 'cashflow') return ActivityIcon
+    return ZapIcon
+  }
 
   return (
     <article className="message message-assistant message-welcome-plain">
       <MarkdownText content={paragraph} />
+
+      <div className="welcome-playbooks-section">
+        <div className="welcome-playbooks-label">1-Click Business Playbooks</div>
+        <div className="welcome-suggestions-grid">
+          {BUSINESS_PLAYBOOKS.map((playbook) => {
+            const Icon = getPlaybookIcon(playbook.icon)
+            return (
+              <button
+                key={playbook.id}
+                type="button"
+                className="welcome-suggestion-card is-playbook"
+                disabled={isStreaming}
+                onClick={() =>
+                  void sendMessage(
+                    playbook.buildPrompt({
+                      fileName: activeSession?.fileName,
+                      tableCount: userTableCount,
+                    }),
+                  )
+                }
+                title={playbook.subtitle}
+              >
+                <div className="welcome-suggestion-icon">
+                  <Icon size={15} />
+                </div>
+                <div className="welcome-suggestion-body">
+                  <span className="welcome-suggestion-title">{playbook.title}</span>
+                  <span className="welcome-suggestion-desc">{playbook.subtitle}</span>
+                </div>
+                <div className="welcome-suggestion-arrow">
+                  <ArrowUpIcon size={13} />
+                </div>
+              </button>
+            )
+          })}
+        </div>
+      </div>
 
       <div className="welcome-suggestions-grid">
         {starters.map((starter) => {

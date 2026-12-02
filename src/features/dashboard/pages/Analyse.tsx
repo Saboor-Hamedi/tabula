@@ -28,6 +28,7 @@ import {
   SettingsIcon,
   SheetIcon,
   ShieldCheckIcon,
+  SidebarIcon,
   SparklesIcon,
   SunIcon,
   TrashIcon,
@@ -448,12 +449,6 @@ export function Analyse() {
 
   return (
     <div className="shell-frame">
-      <Header
-        variant="dashboard"
-        sidebarOpen={sidebarOpen}
-        onToggleSidebar={handleToggleSidebar}
-      />
-
       <div className={`dash-shell ${sidebarOpen ? 'is-sidebar-open' : 'is-sidebar-collapsed'}`}>
         {/* Backdrop overlay on tablet/mobile <= 786px */}
         {sidebarOpen ? (
@@ -464,24 +459,40 @@ export function Analyse() {
           />
         ) : null}
 
-        {/* Unified Dashboard Sidebar */}
-        <aside className="dash-sidebar" aria-label="Dashboard navigation">
-          <div className="dash-sidebar-profile">
-            <div className="dash-sidebar-profile-main">
-              {avatarUrl ? (
-                <img className="dash-sidebar-avatar" src={avatarUrl} alt="" />
-              ) : (
-                <span className="dash-sidebar-avatar is-fallback" aria-hidden="true">
-                  {initial}
-                </span>
-              )}
-              <div className="dash-sidebar-identity">
-                <span className="dash-sidebar-name">{displayName}</span>
-                <span className="dash-sidebar-role">
-                  {profile?.tier ? profile.tier.toUpperCase() : 'MEMBER'}
-                </span>
+        {/* Full-Height Dashboard Sidebar (Parallel with Header, matching Workspace) */}
+        <aside
+          className={`dash-sidebar ${!sidebarOpen ? 'is-collapsed-rail' : ''}`}
+          aria-label="Dashboard navigation"
+        >
+          <div className="dash-sidebar-top">
+            {sidebarOpen ? (
+              <div className="dash-sidebar-profile-main">
+                {avatarUrl ? (
+                  <img className="dash-sidebar-avatar" src={avatarUrl} alt="" />
+                ) : (
+                  <span className="dash-sidebar-avatar is-fallback" aria-hidden="true">
+                    {initial}
+                  </span>
+                )}
+                <div className="dash-sidebar-identity">
+                  <span className="dash-sidebar-name">{displayName}</span>
+                  <span className="dash-sidebar-role">
+                    {isAdmin || profile?.tier === 'pro' || profile?.tier === 'enterprise'
+                      ? 'Premium'
+                      : 'Free'}
+                  </span>
+                </div>
               </div>
-            </div>
+            ) : null}
+            <button
+              type="button"
+              className="sidebar-inline-toggle-btn"
+              onClick={handleToggleSidebar}
+              title={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+              aria-label={sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+            >
+              <SidebarIcon size={16} />
+            </button>
           </div>
 
           <nav className="dash-sidebar-nav">
@@ -491,10 +502,11 @@ export function Analyse() {
                 type="button"
                 className={`dash-nav-item ${activeSection === item.id ? 'is-active' : ''}`}
                 onClick={() => handleSelectSection(item.id)}
+                title={item.label}
               >
                 <span className="dash-nav-icon">{item.icon}</span>
-                <span className="dash-nav-label">{item.label}</span>
-                {typeof item.badge === 'number' && item.badge > 0 ? (
+                {sidebarOpen ? <span className="dash-nav-label">{item.label}</span> : null}
+                {sidebarOpen && typeof item.badge === 'number' && item.badge > 0 ? (
                   <span className="dash-nav-badge">{formatCount(item.badge)}</span>
                 ) : null}
               </button>
@@ -511,29 +523,40 @@ export function Analyse() {
                 }
                 void handleOpenDataset()
               }}
+              title="Open Workspace"
             >
-              <span>Open Workspace</span>
-              <ArrowRightIcon size={12} />
+              {sidebarOpen ? <span>Open Workspace</span> : null}
+              <ArrowRightIcon size={13} />
             </button>
 
-            <button
-              type="button"
-              className="dash-sidebar-link"
-              onClick={() => {
-                if (typeof window !== 'undefined' && window.innerWidth <= 786) {
-                  setSidebarOpen(false)
-                }
-                navigate(ROUTES.landing)
-              }}
-            >
-              <GlobeIcon size={12} />
-              <span>View Public Site</span>
-            </button>
+            {sidebarOpen ? (
+              <button
+                type="button"
+                className="dash-sidebar-link"
+                onClick={() => {
+                  if (typeof window !== 'undefined' && window.innerWidth <= 786) {
+                    setSidebarOpen(false)
+                  }
+                  navigate(ROUTES.landing)
+                }}
+              >
+                <GlobeIcon size={12} />
+                <span>View Public Site</span>
+              </button>
+            ) : null}
           </div>
         </aside>
 
-        {/* Main Content Canvas */}
-        <main className="dash-main">
+        {/* Parallel Right Column: Header + Main Content */}
+        <div className="dash-workspace-column">
+          <Header
+            variant="dashboard"
+            sidebarOpen={sidebarOpen}
+            onToggleSidebar={handleToggleSidebar}
+          />
+
+          {/* Main Content Canvas */}
+          <main className="dash-main">
           {/* Top Command Header */}
           <header className="dash-hero-bar">
             <div className="dash-hero-copy">
@@ -1276,6 +1299,7 @@ export function Analyse() {
           )}
           </div>
         </main>
+        </div>
       </div>
     </div>
   )

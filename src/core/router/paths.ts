@@ -27,6 +27,7 @@ export const ROUTES = {
   luminaPostNew: '/lumina/posts/new',
   luminaPost: '/lumina/posts/:slug',
   luminaDocsWildcard: '/lumina/*',
+  share: '/share/:id',
   signIn: '/login',
   signUp: '/signup',
   verify: '/verify',

@@ -9,39 +9,115 @@
 }
 
 .dash-shell {
-  display: grid;
-  grid-template-columns: 216px minmax(0, 1fr);
-  min-height: calc(100vh - var(--header-height));
+  display: flex;
+  min-height: 100vh;
   width: 100%;
   background: var(--bg);
-  transition: grid-template-columns 200ms ease;
 }
 
-.dash-shell.is-sidebar-collapsed {
-  grid-template-columns: minmax(0, 1fr);
+.dash-workspace-column {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
 }
 
-.dash-shell.is-sidebar-collapsed .dash-sidebar {
-  display: none;
+.dash-workspace-column .app-header.is-dashboard {
+  height: 46px;
+  min-height: 46px;
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 30;
 }
 
 .dash-sidebar {
   position: sticky;
-  top: var(--header-height);
-  height: calc(100vh - var(--header-height));
+  top: 0;
+  height: 100vh;
+  width: 250px;
+  min-width: 250px;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px 10px;
+  gap: 0;
+  padding: 0;
   background: var(--surface);
   border-right: 1px solid var(--border);
-  overflow-y: auto;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+  overflow: hidden;
+  transition: width 160ms ease, min-width 160ms ease;
 }
 
-.dash-sidebar::-webkit-scrollbar {
+.dash-sidebar.is-collapsed-rail {
+  width: 44px;
+  min-width: 44px;
+}
+
+.dash-sidebar-top {
+  height: 46px;
+  min-height: 46px;
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+  box-sizing: border-box;
+}
+
+.dash-sidebar.is-collapsed-rail .dash-sidebar-top {
+  justify-content: center;
+  padding: 7px 6px;
+}
+
+.dash-sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  padding: 10px 8px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.dash-sidebar-nav::-webkit-scrollbar {
   display: none;
+}
+
+.dash-sidebar.is-collapsed-rail .dash-sidebar-nav {
+  align-items: center;
+  padding: 8px 4px;
+}
+
+.dash-sidebar.is-collapsed-rail .dash-nav-item {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
+}
+
+.dash-sidebar-footer {
+  padding: 10px 8px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+  background: var(--surface);
+}
+
+.dash-sidebar.is-collapsed-rail .dash-sidebar-footer {
+  align-items: center;
+  padding: 8px 4px;
+}
+
+.dash-sidebar.is-collapsed-rail .dash-sidebar-cta {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  justify-content: center;
 }
 
 .dash-sidebar-profile {
