@@ -47,4 +47,20 @@ function managedAiDevProxy(): Plugin {
 
 export default defineConfig({
   plugins: [react(), productionCsp(), managedAiDevProxy()],
+  build: {
+    modulePreload: {
+      // Prevent eager <link rel="modulepreload"> on `/` for heavy workspace/analysis chunks
+      resolveDependencies: (_filename, deps, { hostType }) => {
+        if (hostType === 'html') {
+          return deps.filter(
+            (dep) =>
+              !/duckdb|python|d3-|rough|mermaid|html2canvas|jspdf|docx|xlsx|AppShell|Analyse|Hero3DCanvas|elk|cytoscape|katex/i.test(
+                dep,
+              ),
+          )
+        }
+        return deps
+      },
+    },
+  },
 })

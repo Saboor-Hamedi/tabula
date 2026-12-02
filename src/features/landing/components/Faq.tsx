@@ -16,12 +16,13 @@ export function Faq({ openIndex, setOpenIndex }: FaqProps) {
       <div className="landing-container">
         <div className="faq-editorial-split">
           <div className="faq-sticky-head" data-reveal>
-            <span className="landing-kicker">06 — Questions</span>
+            <span className="landing-kicker">02 — Questions</span>
             <h2 className="landing-section-title">
               Common <span className="landing-serif-italic">questions.</span>
             </h2>
             <p className="faq-sticky-desc">
-              Everything you should know about privacy, file formats, and working offline.
+              Everything you should know about local-first privacy, file formats, and live AI
+              analysis.
             </p>
           </div>
 

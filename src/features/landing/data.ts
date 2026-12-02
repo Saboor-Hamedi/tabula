@@ -146,11 +146,11 @@ export interface FaqItem {
 export const FAQS: FaqItem[] = [
   {
     q: 'How does Lumina Tabula analyze my files without uploading them?',
-    a: 'Lumina Tabula performs all calculations directly inside your web browser. When you open an Excel or CSV file, your own computer handles every filter, calculation, and chart locally. Your raw records are never transmitted over the internet or stored on any server.',
+    a: 'Lumina Tabula uses a local-first architecture powered by DuckDB-WASM inside your browser. Your raw CSV and Excel files, local storage, and SQL computation stay on your device. Only when you run an AI query or live market benchmark are your prompt and compact schema or aggregated results sent to generate insights.',
   },
   {
     q: 'Can anyone see, save, or steal my confidential business data?',
-    a: 'No. We have zero access to your spreadsheet numbers. Only lightweight column names are used to understand your questions, while every confidential record stays exclusively on your computer.',
+    a: 'No. Your raw spreadsheet rows are never uploaded to our servers or used for training. When you ask the AI analyst a question, only lightweight column metadata and compact aggregated query results are sent to produce your answer.',
   },
   {
     q: 'What types of files can I analyze?',
@@ -161,8 +161,8 @@ export const FAQS: FaqItem[] = [
     a: 'No. Lumina Tabula works right inside Chrome, Safari, Edge, or Firefox with zero installation. Just type your question in plain English and get clear answers, tables, and charts.',
   },
   {
-    q: 'Can I work offline without an internet connection?',
-    a: 'Yes. Because data processing happens directly on your device, you can open and analyze your spreadsheets even when offline or on a flight.',
+    q: 'Does Lumina Tabula require an internet connection?',
+    a: 'Lumina Tabula is local-first, not offline. Raw file storage and DuckDB-WASM SQL computation run locally on your computer for speed and privacy, while AI analysis, live market trends, and account sync require an internet connection.',
   },
   {
     q: 'How do I share my reports and findings with colleagues?',
@@ -171,7 +171,7 @@ export const FAQS: FaqItem[] = [
 ]
 
 export interface FeatureItem {
-  id: 'speed' | 'files' | 'charts' | 'reports' | 'offline' | 'privacy'
+  id: 'speed' | 'files' | 'charts' | 'reports' | 'local-first' | 'privacy'
   icon: 'database' | 'file' | 'chart' | 'check' | 'lock' | 'shield'
   eyebrow: string
   title: string
@@ -214,19 +214,19 @@ export const FEATURES: FeatureItem[] = [
       'Package your findings, tables, and charts into polished PDF or Word briefs ready to share with leadership.',
   },
   {
-    id: 'offline',
+    id: 'local-first',
     icon: 'lock',
-    eyebrow: 'Offline Ready',
-    title: 'Works Anywhere, Even Offline',
+    eyebrow: 'Local-First Engine',
+    title: 'Raw Files Stay on Your Device',
     description:
-      'Keep exploring sensitive files on flights or restricted networks. Your own computer does all the work.',
+      'DuckDB-WASM executes SQL directly in browser memory. Only your prompt and compact schema or aggregated summaries are sent when you invoke AI or live market lookups.',
   },
   {
     id: 'privacy',
     icon: 'shield',
-    eyebrow: 'Zero Retention',
-    title: 'Zero Tracking or Cloud Storage',
+    eyebrow: 'Zero File Retention',
+    title: 'No Raw Spreadsheet Cloud Storage',
     description:
-      'We never store your spreadsheets, record your numbers, or train on your files. Close the tab and local memory clears.',
+      'We never store your raw spreadsheets or train on your files. Close the tab and local browser memory clears cleanly.',
   },
 ]

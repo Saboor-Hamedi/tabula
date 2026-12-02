@@ -12,7 +12,7 @@ export function Features() {
       <div className="landing-container">
         <div className="landing-masthead" data-reveal>
           <div className="landing-masthead-left">
-            <span className="landing-kicker">03 — Capabilities</span>
+            <span className="landing-kicker">01 — Capabilities</span>
             <h2 className="landing-section-title">
               Built for <span className="landing-serif-italic">real work.</span>
             </h2>

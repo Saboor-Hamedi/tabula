@@ -7796,13 +7796,14 @@ button.chip-action:disabled {
 }
 
 .app-shell.is-workspace-shell .app-header.is-workspace {
-  height: 44px;
-  min-height: 44px;
-  padding: 4px 10px 0;
-  background: transparent;
-  border-bottom: none;
-  box-shadow: none !important;
+  height: 46px;
+  min-height: 46px;
+  padding: 0 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: none;
   flex-shrink: 0;
+  box-sizing: border-box;
 }
 
 .workspace-brand-btn {

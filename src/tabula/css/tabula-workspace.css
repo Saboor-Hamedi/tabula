@@ -33,11 +33,12 @@
   min-height: 46px;
   margin: 0;
   padding: 0 14px;
-  background: transparent !important;
-  border: none !important;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
   border-radius: 0;
-  box-shadow: none !important;
+  box-shadow: none;
   flex-shrink: 0;
+  box-sizing: border-box;
 }
 
 .workspace-header-logo-link {
@@ -525,8 +526,7 @@
 }
 
 /* Dark Mode Island Overrides */
-[data-theme='dark'] .app-shell.is-workspace-shell,
-[data-theme='dark'] .app-shell.is-workspace-shell .app-header.is-workspace {
+[data-theme='dark'] .app-shell.is-workspace-shell {
   background: var(--bg);
 }
 

@@ -9,6 +9,7 @@ import { Demo } from '../components/Demo'
 import { Footer } from '../components/Footer'
 import { Hero } from '../components/hero'
 import { Insights } from '../components/Insights'
+import { LandingTrustStrip } from '../components/LandingTrustStrip'
 import { ResearchSourcesSection } from '../components/ResearchSourcesSection'
 
 /**
@@ -112,6 +113,12 @@ export function Landing() {
       />
 
       <ResearchSourcesSection />
+
+      <LandingTrustStrip
+        isAuthenticated={isSignedInAccount}
+        onNavigateToWorkspace={navigateToWorkspace}
+        onNavigateToSignUp={() => navigateToAuth('signup')}
+      />
 
       <Insights />
 

@@ -1,9 +1,13 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Link } from '../../../core/router'
 import { ROUTES } from '../../../core/router/paths'
 import { isSupabaseConfigured } from '../../../core/supabase/client'
 import { ArrowRightIcon } from '../../common/Icons'
-import { Feed, listPublishedPostsPage } from '../../posts'
+import { listPublishedPostsPage } from '../../posts/api'
+
+const Feed = lazy(() =>
+  import('../../posts/components/Feed').then((m) => ({ default: m.Feed })),
+)
 
 /**
  * Published Stories on the front page.
@@ -40,7 +44,7 @@ export function Insights() {
       <div className="landing-container">
         <div className="landing-masthead" data-reveal>
           <div className="landing-masthead-left">
-            <span className="landing-kicker">Published</span>
+            <span className="landing-kicker">05 — Published Analyses</span>
             <h2 className="landing-section-title">
               From the <span className="landing-serif-italic">Workspace.</span>
             </h2>
@@ -51,7 +55,9 @@ export function Insights() {
           </Link>
         </div>
 
-        <Feed limit={6} paginate />
+        <Suspense fallback={null}>
+          <Feed limit={6} paginate />
+        </Suspense>
       </div>
     </section>
   )

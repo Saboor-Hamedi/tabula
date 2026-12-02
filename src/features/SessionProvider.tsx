@@ -95,6 +95,7 @@ import {
   openPricingModal,
   refreshUsage,
 } from "../core/supabase/usage";
+import { consumePendingUploadFiles } from "../core/utils/pendingFileHandoff";
 import {
   bootstrapWorkspace,
   normalizeMessages,
@@ -640,6 +641,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           );
           return nextSessions;
         });
+        activeSessionRef.current = session;
         setActiveSessionId(sessionId);
         if (!attachToCurrentSession) {
           setMessagesBySession((previous) => ({
@@ -907,6 +909,43 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     },
     [uploadFiles],
   );
+
+  // Consume any file(s) handed off from `/` (InstantDropBar / business templates) or `/sources`
+  // once workspace bootstrap finishes, always starting a brand-new session for Guest, Trial, and Pro users.
+  useEffect(() => {
+    if (!dbReady || typeof window === "undefined") return;
+
+    const handedOff = consumePendingUploadFiles();
+    if (handedOff.length > 0) {
+      activeSessionRef.current = null;
+      setActiveSessionId(null);
+      void uploadFiles(handedOff);
+      return;
+    }
+
+    const pendingSample = sessionStorage.getItem("tabula:pending-sample");
+    if (!pendingSample) return;
+    sessionStorage.removeItem("tabula:pending-sample");
+    const [fileUrl, fileName] = pendingSample.split("::");
+    if (!fileUrl || !fileName) return;
+
+    activeSessionRef.current = null;
+    setActiveSessionId(null);
+
+    void (async () => {
+      try {
+        const response = await fetch(fileUrl);
+        if (!response.ok) return;
+        const blob = await response.blob();
+        const mime = fileName.toLowerCase().endsWith(".xlsx")
+          ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          : "text/csv";
+        await uploadFiles([new File([blob], fileName, { type: mime })]);
+      } catch (err) {
+        console.error("Failed to load pending sample:", err);
+      }
+    })();
+  }, [dbReady, uploadFiles]);
 
   const confirmSheetSelection = useCallback(
     async (sheetNames: string[]) => {

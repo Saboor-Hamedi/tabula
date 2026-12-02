@@ -6,6 +6,7 @@ import {
   ZapIcon,
 } from '../../common/Icons'
 import { DEMO_SCENARIOS, type DemoScenario } from '../data'
+import { InstantDropBar } from './InstantDropBar'
 
 /**
  * The interactive editorial showcase.
@@ -48,6 +49,9 @@ export function Demo({
             into immediate charts, tables, and executive briefs.
           </p>
         </div>
+
+        {/* Instant CSV/Excel dropzone bar — zero signup wall */}
+        <InstantDropBar onOpenWorkspace={onNavigateToApp} />
 
         {/* Sleek Segmented Scenario Switcher */}
         <div className="demo-pill-nav" role="tablist" aria-label="Example spreadsheets" data-reveal>

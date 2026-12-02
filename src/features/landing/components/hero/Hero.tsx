@@ -104,7 +104,7 @@ export function Hero({
 
               <p className="unified-hero-footnote hero-anim hero-anim-4">
                 Free to start &nbsp;·&nbsp; Live market trends &amp; website scraping &nbsp;·&nbsp;
-                100% local in-browser privacy
+                Local-first privacy
               </p>
             </>
           ) : null}
@@ -122,8 +122,8 @@ export function Hero({
 
               <p className="unified-hero-subtitle hero-anim hero-anim-2">
                 An in-browser DuckDB analytical engine paired with live market benchmarking —
-                compare pricing, scrape competitor signals, and run real SQL without uploading a
-                single byte.
+                compare pricing, scrape competitor signals, and run real SQL while keeping raw
+                spreadsheets on your device.
               </p>
 
               <div className="unified-hero-cta-group hero-anim hero-anim-3">
@@ -149,7 +149,7 @@ export function Hero({
               </div>
 
               <p className="unified-hero-footnote hero-anim hero-anim-4">
-                DuckDB-WASM Engine &nbsp;·&nbsp; Zero Server Upload &nbsp;·&nbsp; Live Market
+                DuckDB-WASM Engine &nbsp;·&nbsp; Raw Files Stay Local &nbsp;·&nbsp; Live Market
                 Benchmarks
               </p>
             </>
@@ -196,8 +196,8 @@ export function Hero({
               </div>
 
               <p className="unified-hero-footnote hero-anim hero-anim-4">
-                6 Curated Repositories &nbsp;·&nbsp; Instant CSV Workbooks &nbsp;·&nbsp; 100% Local
-                Processing
+                Instant Business Templates &nbsp;·&nbsp; External Research Catalogs &nbsp;·&nbsp;
+                Local-First Processing
               </p>
             </>
           ) : null}

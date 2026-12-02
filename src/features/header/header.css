@@ -79,6 +79,7 @@
 }
 
 .app-header.is-dashboard .header-brand-name,
+.app-header.is-workspace .header-brand-name,
 .app-header.is-page .header-brand-name {
   display: none !important;
 }

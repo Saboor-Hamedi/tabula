@@ -1,8 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
-import { Link, useRouter } from '../../core/router'
+import { useRouter } from '../../core/router'
 import { ROUTES, userPath } from '../../core/router/paths'
 import { signOutAccount } from '../../core/supabase/signOut'
-import logoUrl from '../../assets/logo.png'
 import { useAuthUser, useProfile, useUserSlug } from '../auth/useProfile'
 import { BackTop } from '../common/BackTop'
 import { SidebarIcon } from '../common/Icons'
@@ -83,18 +82,10 @@ export function Header({
       className={`app-header ${isWorkspace ? 'is-workspace' : isDashboard ? 'is-dashboard' : 'is-page'}${scrolled ? ' is-scrolled' : ''}`}
     >
       <div className="app-header-left">
-        {isWorkspace ? (
-          <Link
-            to={ROUTES.landing}
-            className="workspace-header-logo-link"
-            aria-label="Lumina Tabula"
-            title="Lumina Tabula"
-          >
-            <img src={logoUrl} alt="Lumina Tabula" className="workspace-header-logo" />
-          </Link>
-        ) : (
-          <Brand compact to={isDashboard ? userPath('/app', userSlug) : ROUTES.landing} />
-        )}
+        <Brand
+          compact
+          to={isDashboard || isWorkspace ? (isSignedIn ? userPath('/app', userSlug) : ROUTES.landing) : ROUTES.landing}
+        />
 
         {isDashboard && onToggleSidebar ? (
           <span className="dashboard-header-toggle">
@@ -108,7 +99,7 @@ export function Header({
           </span>
         ) : null}
 
-        {!isWorkspace && !online ? <span className="offline-pill">Offline</span> : null}
+        {!online ? <span className="offline-pill">Offline</span> : null}
       </div>
 
       {!isWorkspace && !isDashboard ? (
@@ -119,7 +110,7 @@ export function Header({
 
       <div className="app-header-right">
         {isWorkspace ? <ErrorBell /> : null}
-        {!isWorkspace ? <HeaderSearch /> : null}
+        <HeaderSearch />
 
         <Account
           isAuthenticated={isSignedIn}

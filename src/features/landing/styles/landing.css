@@ -2061,3 +2061,432 @@
     font-size: 16px;
   }
 }
+
+
+/* ==========================================================================
+   Instant CSV/Excel Dropzone Bar, Templates Grid & Landing Trust/Pricing Strips
+   ========================================================================== */
+
+.instant-drop-bar {
+  margin-bottom: 28px;
+  padding: 16px 18px;
+  border-radius: 5px;
+  border: 1px dashed var(--border-strong, var(--border));
+  background: var(--lp-paper, var(--surface-2));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: border-color 150ms ease, background 150ms ease;
+}
+
+.instant-drop-bar.is-dragging {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--lp-card, var(--surface)));
+}
+
+.instant-drop-input {
+  display: none;
+}
+
+.instant-drop-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.instant-drop-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--lp-card, var(--surface));
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.instant-drop-copy {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.instant-drop-title {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.instant-drop-sub {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+.instant-drop-pick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 5px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast, #ffffff);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 140ms ease;
+}
+
+.instant-drop-pick-btn:hover {
+  background: var(--accent-hover);
+}
+
+.instant-drop-samples {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--lp-rule, var(--border));
+}
+
+.instant-drop-samples-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.instant-drop-sample-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.instant-drop-sample-btn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--lp-card, var(--surface));
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease;
+}
+
+.instant-drop-sample-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* Templates Grid (used on `/` #sources and `/sources`) */
+
+.lp-templates-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 36px;
+}
+
+.lp-template-card {
+  display: flex;
+  flex-direction: column;
+  padding: 18px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--lp-card, var(--surface));
+  gap: 8px;
+}
+
+.lp-template-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lp-template-badge {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.lp-template-file {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lp-template-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.lp-template-desc {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  flex: 1;
+}
+
+.lp-template-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+}
+
+.lp-template-action:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--surface);
+}
+
+.lp-external-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.lp-external-title {
+  margin: 0 0 4px;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.lp-external-sub {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--text-secondary);
+}
+
+.sources-templates-band {
+  margin-bottom: 24px;
+}
+
+.sources-templates-head,
+.sources-external-band-head {
+  margin-bottom: 16px;
+}
+
+.sources-templates-title {
+  margin: 0 0 6px;
+  font-size: clamp(20px, 2.2vw, 26px);
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.sources-templates-sub {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+/* Local-First Trust Strip & Compact Pricing Summary on `/` */
+
+.landing-trust-section {
+  background: var(--lp-card, var(--surface));
+}
+
+.trust-boundary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.trust-boundary-card {
+  padding: 22px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--lp-paper, var(--surface-2));
+}
+
+.trust-boundary-card.is-local {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
+
+.trust-boundary-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent);
+  margin-bottom: 10px;
+}
+
+.trust-boundary-card h3 {
+  margin: 0 0 8px;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.trust-boundary-card p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.trust-inline-link {
+  color: var(--accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.trust-inline-link:hover {
+  text-decoration: underline;
+}
+
+.compact-pricing-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.compact-plan-card {
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--lp-card, var(--surface));
+}
+
+.compact-plan-card.is-featured {
+  border-color: var(--accent);
+}
+
+.compact-plan-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.compact-plan-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.compact-plan-price {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.compact-plan-desc {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.compact-plan-list {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  flex: 1;
+}
+
+.compact-plan-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.compact-plan-list svg {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.compact-plan-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.compact-plan-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.compact-plan-btn.is-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast, #ffffff);
+}
+
+.compact-plan-btn.is-primary:hover {
+  background: var(--accent-hover);
+  color: var(--accent-contrast, #ffffff);
+}
+
+@media (max-width: 900px) {
+  .lp-templates-grid,
+  .trust-boundary-grid,
+  .compact-pricing-grid {
+    grid-template-columns: 1fr;
+  }
+}

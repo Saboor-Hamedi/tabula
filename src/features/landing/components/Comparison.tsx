@@ -6,33 +6,33 @@ import { CheckIcon } from '../../common/Icons'
 
 const COMPARISON_ROWS = [
   {
-    feature: 'Data Storage',
-    tabula: 'Never uploaded — 100% on your device',
-    cloud: 'Uploaded to external cloud servers',
+    feature: 'Raw File Storage',
+    tabula: 'Stays local in your browser (DuckDB-WASM)',
+    cloud: 'Full workbooks uploaded to vendor servers',
   },
   {
     feature: 'Speed',
-    tabula: 'Instant answers in under a second',
+    tabula: 'Instant SQL queries in under a second',
     cloud: 'Slow uploads & server queues',
   },
   {
-    feature: 'Confidentiality',
-    tabula: 'Private by architecture',
-    cloud: 'Requires vendor NDAs & security audits',
+    feature: 'AI & Market Data',
+    tabula: 'Only prompt + compact schema/aggregates sent',
+    cloud: 'Entire raw dataset stored & indexed in cloud',
   },
   {
-    feature: 'Offline Use',
-    tabula: 'Works offline anywhere',
-    cloud: 'Unavailable without internet',
+    feature: 'Setup & Time to Insight',
+    tabula: 'Drop a file & query in seconds — no signup wall',
+    cloud: 'Account provisioning, ETL pipelines & seats',
   },
   {
     feature: 'Transparency',
-    tabula: 'Clear, verifiable steps',
+    tabula: 'Clear, verifiable SQL & calculation steps',
     cloud: 'Opaque black-box results',
   },
   {
     feature: 'Learning Curve',
-    tabula: 'Ask in plain English',
+    tabula: 'Ask in plain English or inspect SQL',
     cloud: 'Complex formulas & training',
   },
 ]
@@ -43,14 +43,14 @@ export function Comparison() {
       <div className="landing-container">
         <div className="landing-masthead" data-reveal>
           <div className="landing-masthead-left">
-            <span className="landing-kicker">04 — Side by Side</span>
+            <span className="landing-kicker">02 — Side by Side</span>
             <h2 className="landing-section-title">
               Why teams switch from <span className="landing-serif-italic">cloud tools.</span>
             </h2>
           </div>
           <p className="landing-masthead-desc">
-            A direct look at how on-device analysis compares with traditional cloud spreadsheet
-            software.
+            A direct look at how local-first browser analysis compares with traditional cloud
+            spreadsheet software.
           </p>
         </div>
 

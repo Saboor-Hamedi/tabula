@@ -10,23 +10,23 @@ import { LockIcon } from '../../common/Icons'
 const GUARANTEES = [
   {
     num: '01',
-    title: 'Zero bytes uploaded',
-    desc: 'Your Excel and CSV files open directly in browser memory. Nothing is sent to external servers.',
+    title: 'Raw files stay in your browser',
+    desc: 'CSV and Excel workbooks, local storage, and DuckDB-WASM SQL computation run directly on your device — raw spreadsheets are never uploaded.',
   },
   {
     num: '02',
-    title: 'Vanishes when you close the tab',
-    desc: 'We never keep copies, backups, or hidden logs of your confidential business figures.',
+    title: 'Sent only when you ask',
+    desc: 'When you run an AI query or live market/competitor benchmark, only your prompt and compact schema or aggregated results are sent to generate insights.',
   },
   {
     num: '03',
-    title: 'Built for sensitive teams',
-    desc: 'Safe for finance, legal, HR, and clinical spreadsheets without lengthy IT security reviews.',
+    title: 'Zero raw spreadsheet retention',
+    desc: 'We never archive copies of your raw business files or train models on them. Close your tab and local browser memory clears.',
   },
   {
     num: '04',
-    title: 'Works offline anywhere',
-    desc: 'Review millions of rows on a flight or behind a corporate firewall with zero lag.',
+    title: 'Built for sensitive teams',
+    desc: 'Clear data boundaries make finance, ops, HR, and commercial analysis straightforward to review with your security team.',
   },
 ]
 
@@ -37,22 +37,24 @@ export function Privacy() {
         <div className="privacy-editorial-split">
           {/* Left: Monumental Statement */}
           <div className="privacy-statement" data-reveal>
-            <span className="landing-kicker">02 — Privacy by Design</span>
+            <span className="landing-kicker">03 — Local-First Architecture</span>
             <h2 className="privacy-big-title">
-              0 bytes uploaded.
-              <span className="landing-serif-italic"> Ever.</span>
+              Raw files stay local.
+              <span className="landing-serif-italic"> Always.</span>
             </h2>
             <p className="privacy-lead">
               Standard cloud tools upload your entire workbook to someone else’s server. Lumina
-              Tabula flips the model — bringing the entire workspace directly onto your computer.
+              Tabula is local-first: DuckDB-WASM crunches your spreadsheets on your device, and
+              only compact prompts or aggregated summaries leave the browser when you ask for AI or
+              live market insights.
             </p>
 
-            <div className="privacy-flow-strip" aria-label="Data stays on your computer">
-              <span className="privacy-flow-node">Your File</span>
+            <div className="privacy-flow-strip" aria-label="Local-first data boundary">
+              <span className="privacy-flow-node">Raw File</span>
               <span className="privacy-flow-line" aria-hidden="true" />
-              <span className="privacy-flow-node is-accent">Your Browser</span>
+              <span className="privacy-flow-node is-accent">Browser DuckDB</span>
               <span className="privacy-flow-seal">
-                <LockIcon size={12} /> Stays Local
+                <LockIcon size={12} /> Local-First
               </span>
             </div>
           </div>

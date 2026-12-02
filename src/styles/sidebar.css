@@ -929,7 +929,9 @@
   width: 100%;
   padding: 0 7px;
   border: none;
-  border-radius: 6px;
+  outline: none;
+  box-shadow: none;
+  border-radius: 5px;
   background: transparent;
   color: var(--text-secondary);
   display: flex;
@@ -945,6 +947,14 @@
 .session-subfile-item:hover {
   background: var(--surface-hover);
   color: var(--text);
+}
+
+.session-subfile-item:focus,
+.session-subfile-item:focus-visible,
+.session-subfile-item:active {
+  outline: none;
+  border: none;
+  box-shadow: none;
 }
 
 .session-subfile-icon {
@@ -1124,7 +1134,8 @@
   gap: 2px;
   height: 26px;
   min-width: 0;
-  border-radius: 6px;
+  border: none;
+  border-radius: 5px;
   transition: background var(--transition);
 }
 
@@ -1132,13 +1143,33 @@
   background: var(--surface-hover);
 }
 
+.session-subfile-row.is-active,
+.session-subfile-row:focus-within {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.session-subfile-row.is-active .session-subfile-item,
+.session-subfile-row:focus-within .session-subfile-item {
+  color: var(--text);
+}
+
+.session-subfile-row.is-active .session-subfile-icon,
+.session-subfile-row:focus-within .session-subfile-icon {
+  color: var(--accent);
+}
+
 .session-subfile-row .session-subfile-item {
   flex: 1;
   background: transparent;
 }
 
-.session-subfile-row .session-subfile-item:hover {
+.session-subfile-row .session-subfile-item:hover,
+.session-subfile-row .session-subfile-item:focus,
+.session-subfile-row .session-subfile-item:focus-visible {
   background: transparent;
+  outline: none;
+  border: none;
+  box-shadow: none;
 }
 
 .session-subfile-del-btn {

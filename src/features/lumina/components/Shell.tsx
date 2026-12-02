@@ -1,3 +1,6 @@
+import '../styles/shell.css'
+import '../styles/content.css'
+import '../styles/posts.css'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useRouter } from '../../../core/router'
 import { useIsAdmin } from '../../auth/useProfile'

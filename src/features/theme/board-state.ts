@@ -131,7 +131,7 @@ function reducer(state: BoardState, action: Action): BoardState {
       return { items: [...state.items, { ...action.item, z }], topZ: z };
     }
     case 'text': {
-      const clamped = clampNoteText(action.text);
+      const clamped = clampPromptInput(action.text, MAX_NOTE_WORDS);
       return patch(state, action.id, (item) =>
         item.kind === 'note' && item.text !== clamped ? { ...item, text: clamped } : item,
       );

@@ -10,7 +10,7 @@ import {
 import { createPortal } from 'react-dom'
 import { getDuckDBHandle } from '../../core/duckdb/initDuckDB'
 import { tableColumns, tableToRows } from '../../core/duckdb/result'
-import { qualifiedName } from '../../core/duckdb/sql'
+import { qualifiedName, quoteString } from '../../core/duckdb/sql'
 import { buildCsv, downloadCsv } from '../../core/export/csv'
 import { formatCount } from '../../core/utils/format'
 import {
@@ -153,16 +153,51 @@ function SpreadsheetWorkbook({
       if (loadedSheets[index]) return loadedSheets[index]
 
       const handle = getDuckDBHandle()
-      const target = qualifiedName(source.schemaName, tableSummary.name)
-      const arrowTable = await handle.connection.query(
-        `SELECT * FROM ${target} LIMIT ${MAX_DUCKDB_SHEET_ROWS}`,
-      )
+      const queryTable = async (tableName: string) => {
+        const target = qualifiedName(source.schemaName, tableName)
+        return handle.connection.query(
+          `SELECT * FROM ${target} LIMIT ${MAX_DUCKDB_SHEET_ROWS}`,
+        )
+      }
+
+      let resolvedName = tableSummary.name
+      let arrowTable
+      try {
+        arrowTable = await queryTable(resolvedName)
+      } catch (primaryErr) {
+        // If cached session table metadata drifted from DuckDB catalog names (e.g. sheet suffix mismatch),
+        // resolve the actual table name inside this session's schema automatically.
+        const catalogRes = await handle.connection.query(
+          `SELECT table_name FROM information_schema.tables WHERE table_schema = ${quoteString(source.schemaName)} ORDER BY table_name`,
+        )
+        const catalogNames = tableToRows(catalogRes)
+          .map((r) => String(r.table_name ?? '').trim())
+          .filter(Boolean)
+
+        const wantedLower = tableSummary.name.toLowerCase()
+        const matched =
+          catalogNames.find((n) => n.toLowerCase() === wantedLower) ??
+          catalogNames.find((n) => {
+            const normA = n.toLowerCase().replace(/[^a-z0-9]/g, '')
+            const normB = wantedLower.replace(/[^a-z0-9]/g, '')
+            return normA.startsWith(normB.slice(0, Math.max(4, normB.length - 2))) ||
+              normB.startsWith(normA.slice(0, Math.max(4, normA.length - 2)))
+          }) ??
+          catalogNames[index] ??
+          catalogNames[0]
+
+        if (!matched) {
+          throw primaryErr
+        }
+        resolvedName = matched
+        arrowTable = await queryTable(resolvedName)
+      }
       const cols = tableColumns(arrowTable)
       const rawRows = tableToRows(arrowTable)
       const rows = rawRows.map((record) => cols.map((c) => formatCellDisplay(record[c])))
 
       const sheetData: StaticSheetData = {
-        name: tableSummary.name,
+        name: resolvedName,
         headers: cols,
         rows,
       }
@@ -801,7 +836,26 @@ function SpreadsheetWorkbook({
                 <span>Loading spreadsheet rows…</span>
               </div>
             ) : loadError ? (
-              <div className="sheet-state-box is-error">{loadError}</div>
+              <div className="sheet-state-box is-error">
+                <span>{loadError}</span>
+                <button
+                  type="button"
+                  className="sheet-retry-btn"
+                  onClick={() => {
+                    setLoadError(null)
+                    setLoadingSheet(true)
+                    void loadSessionSheet(activeSheetIdx)
+                      .catch((err) => {
+                        setLoadError(
+                          err instanceof Error ? err.message : 'Unable to read table rows.',
+                        )
+                      })
+                      .finally(() => setLoadingSheet(false))
+                  }}
+                >
+                  Retry
+                </button>
+              </div>
             ) : currentSheet.headers.length === 0 ? (
               <div className="sheet-state-box">This sheet has no readable columns.</div>
             ) : (

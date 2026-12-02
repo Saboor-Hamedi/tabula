@@ -11,7 +11,7 @@ import {
   TrashIcon,
 } from '../common/Icons'
 import { DeleteSessionButton } from '../session/DeleteSessionButton'
-import { useSessionActions } from '../SessionProvider'
+import { useSessionActions, useSessionState } from '../SessionProvider'
 
 /**
  * Sleek, compact session (folder) row in the sidebar, with expandable
@@ -46,6 +46,7 @@ export const SessionCard = memo(function SessionCard({
   onSelect,
   detectedJoins,
 }: SessionCardProps) {
+  const { spreadsheetSource } = useSessionState()
   const { openSpreadsheet, removeSessionTable, sendMessage } = useSessionActions()
   // Only user-uploaded / dragged files appear as sub-files under the main session folder.
   const userTables = (session?.tables ?? []).filter((t) => !t.generated)
@@ -131,8 +132,15 @@ export const SessionCard = memo(function SessionCard({
         <div className="session-subfiles" role="group" aria-label={`Files in ${session.fileName}`}>
           {userTables.map((table) => {
             const label = getSubfileDisplayName(table, userTables)
+            const isOpenInModal =
+              spreadsheetSource?.kind === 'session' &&
+              spreadsheetSource.schemaName === session.schemaName &&
+              spreadsheetSource.initialTableName === table.name
             return (
-              <div key={table.name} className="session-subfile-row">
+              <div
+                key={table.name}
+                className={`session-subfile-row ${isOpenInModal ? 'is-active' : ''}`}
+              >
                 <button
                   type="button"
                   className="session-subfile-item"

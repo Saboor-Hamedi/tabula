@@ -1,19 +1,29 @@
 import { Link, useRouter } from '../../../core/router'
 import { ROUTES } from '../../../core/router/paths'
+import {
+  BUSINESS_SAMPLES,
+  createSampleFile,
+  setPendingUploadFiles,
+} from '../../../core/utils/pendingFileHandoff'
 import { ArrowRightIcon, ExternalIcon, TableIcon } from '../../common/Icons'
-import { READY_DATASET_FILES, RESEARCH_REPOSITORIES } from '../../sources/sourcesData'
+import { RESEARCH_REPOSITORIES } from '../../sources/sourcesData'
+
+const REPO_USE_CASES: Record<string, string> = {
+  kaggle: 'Best for: Customer churn, retail demand, and pricing benchmarks',
+  huggingface: 'Best for: AI evaluation telemetry, NLP & product review datasets',
+  'google-dataset-search': 'Best for: Cross-industry market studies and government releases',
+  'our-world-in-data': 'Best for: Macro indicators, energy, and demographic trends',
+}
 
 export function ResearchSourcesSection() {
   const { navigate } = useRouter()
   const featuredRepos = RESEARCH_REPOSITORIES.slice(0, 4)
 
-  const handleOpenSample = (fileUrl: string, fileName: string) => {
-    try {
-      sessionStorage.setItem('tabula:pending-sample', `${fileUrl}::${fileName}`)
-      navigate(ROUTES.workspace)
-    } catch {
-      window.open(fileUrl, '_blank')
-    }
+  const handleOpenTemplate = (index: number) => {
+    const sample = BUSINESS_SAMPLES[index]
+    if (!sample) return
+    setPendingUploadFiles([createSampleFile(sample)])
+    navigate(ROUTES.workspace)
   }
 
   return (
@@ -21,19 +31,56 @@ export function ResearchSourcesSection() {
       <div className="landing-container">
         <div className="landing-masthead" data-reveal>
           <div className="landing-masthead-left">
-            <span className="landing-kicker">02 — Open Data Directory</span>
+            <span className="landing-kicker">02 — Templates &amp; External Benchmarks</span>
             <h2 className="landing-section-title">
-              Free research sources,{' '}
-              <span className="landing-serif-italic">ready to query.</span>
+              Start with templates, pair with{' '}
+              <span className="landing-serif-italic">public benchmarks.</span>
             </h2>
           </div>
           <p className="landing-masthead-desc">
-            Find public datasets from Kaggle, Hugging Face, World Bank, and Our World in Data — or
-            open our pre-loaded CSV workbooks directly in the workspace with one click.
+            Open an instant business workbook in one click to test Lumina Tabula, or pair your own
+            spreadsheets with external macro, industry, and demographic datasets.
           </p>
         </div>
 
-        {/* Featured Repositories Grid */}
+        {/* 1. Lead with Instant Business & Market Benchmark Templates */}
+        <div className="lp-templates-grid" data-reveal>
+          {BUSINESS_SAMPLES.map((sample, idx) => (
+            <article key={sample.id} className="lp-template-card">
+              <div className="lp-template-top">
+                <span className="lp-template-badge">Template · CSV</span>
+                <span className="lp-template-file">{sample.fileName}</span>
+              </div>
+              <h3 className="lp-template-title">{sample.label}</h3>
+              <p className="lp-template-desc">{sample.summary}</p>
+              <button
+                type="button"
+                className="lp-template-action"
+                onClick={() => handleOpenTemplate(idx)}
+              >
+                <TableIcon size={13} />
+                <span>Open in Workspace</span>
+                <ArrowRightIcon size={12} />
+              </button>
+            </article>
+          ))}
+        </div>
+
+        {/* 2. External Benchmark & Public Research Catalogs */}
+        <div className="lp-external-head" data-reveal>
+          <div>
+            <h3 className="lp-external-title">External Benchmark &amp; Public Research Sources</h3>
+            <p className="lp-external-sub">
+              Download public CSV/Parquet files from trusted catalogs and join them against your
+              internal spreadsheets.
+            </p>
+          </div>
+          <Link to={ROUTES.sources} className="landing-masthead-link">
+            <span>Browse all sources</span>
+            <ArrowRightIcon size={14} />
+          </Link>
+        </div>
+
         <div className="lp-sources-grid">
           {featuredRepos.map((repo, idx) => (
             <article key={repo.id} className="lp-source-card" data-reveal>
@@ -44,7 +91,9 @@ export function ResearchSourcesSection() {
                 </div>
                 <h3 className="lp-source-name">{repo.name}</h3>
                 <span className="lp-source-cat">{repo.categoryLabel}</span>
-                <p className="lp-source-desc">{repo.description}</p>
+                <p className="lp-source-desc">
+                  {REPO_USE_CASES[repo.id] ?? repo.description}
+                </p>
               </div>
 
               <div className="lp-source-foot">
@@ -61,53 +110,12 @@ export function ResearchSourcesSection() {
                   rel="noopener noreferrer"
                   className="lp-source-link"
                 >
-                  <span>Open</span>
+                  <span>Browse Catalog</span>
                   <ExternalIcon size={12} />
                 </a>
               </div>
             </article>
           ))}
-        </div>
-
-        {/* Ready-to-Query CSV Folder Preview + Route to /sources */}
-        <div className="lp-sources-callout" data-reveal>
-          <div className="lp-callout-left">
-            <div className="lp-callout-icon">
-              <TableIcon size={20} />
-            </div>
-            <div className="lp-callout-copy">
-              <h4 className="lp-callout-title">
-                {READY_DATASET_FILES.length} Ready-to-Query Benchmark CSVs &amp;{' '}
-                {RESEARCH_REPOSITORIES.length} Open Repositories
-              </h4>
-              <p className="lp-callout-desc">
-                Open climate anomalies, World Bank macro indicators, or AI model benchmarks directly
-                in Tabula, or browse the full directory by category.
-              </p>
-              <div className="lp-callout-quick-files">
-                {READY_DATASET_FILES.slice(0, 3).map((file) => (
-                  <button
-                    key={file.id}
-                    type="button"
-                    className="lp-quick-file-chip"
-                    onClick={() => handleOpenSample(file.fileUrl, file.fileName)}
-                    title={`Load ${file.fileName} into Workspace`}
-                  >
-                    <TableIcon size={11} />
-                    <span>{file.fileName}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <Link
-            to={ROUTES.sources}
-            className="landing-cta-btn landing-cta-primary"
-          >
-            <span>Explore All Sources</span>
-            <ArrowRightIcon size={15} />
-          </Link>
         </div>
       </div>
     </section>

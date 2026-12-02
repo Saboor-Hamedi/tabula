@@ -28,7 +28,7 @@ export function Pricing({
       <div className="landing-container">
         <div className="landing-masthead" data-reveal>
           <div className="landing-masthead-left">
-            <span className="landing-kicker">05 — Simple Pricing</span>
+            <span className="landing-kicker">01 — Simple Pricing</span>
             <h2 className="landing-section-title">
               Start free. <span className="landing-serif-italic">Scale effortlessly.</span>
             </h2>
