@@ -33,6 +33,10 @@ export interface TableSummary {
   name: string
   rowCount: number
   columnCount: number
+  /** Original uploaded or saved filename (e.g. "orders.xlsx", "inventory.csv"). */
+  sourceFile?: string
+  /** True for AI-generated/scraped datasets kept in DuckDB for follow-ups (not shown as user sub-files). */
+  generated?: boolean
 }
 
 export interface IngestResult {
@@ -87,6 +91,8 @@ export interface ExecutedCodeStep {
   table?: ExecutedCodeTable
   images?: string[]
   stdout?: string
+  /** Character offset in the assistant's streamed prose where this step occurred (Claude-Code chronological interleaving). */
+  anchorOffset?: number
 }
 
 export interface ChatMessage {

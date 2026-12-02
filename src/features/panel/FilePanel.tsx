@@ -1,6 +1,7 @@
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
+import { ACCEPTED_EXTENSIONS } from '../../core/constants'
 import { formatCount } from '../../core/utils/format'
-import { CheckIcon, ExternalIcon, SheetIcon, SparklesIcon, TableIcon } from '../common/Icons'
+import { CheckIcon, ExternalIcon, SheetIcon, SparklesIcon, TableIcon, UploadIcon } from '../common/Icons'
 import { useSessionActions, useSessionState } from '../SessionProvider'
 
 /**
@@ -33,27 +34,40 @@ export function friendlyColumnType(rawType: string): string {
 
 export function FilePanel() {
   const { activeSession, digest, isStreaming } = useSessionState()
-  const { openSpreadsheet, sendMessage } = useSessionActions()
+  const { openSpreadsheet, sendMessage, uploadFiles } = useSessionActions()
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const userTables = useMemo(
+    () => (activeSession?.tables ?? []).filter((t) => !t.generated),
+    [activeSession?.tables],
+  )
+  const userTableNames = useMemo(
+    () => new Set(userTables.map((t) => t.name)),
+    [userTables],
+  )
+  const visibleDigestTables = useMemo(
+    () => (digest?.tables ?? []).filter((t) => userTableNames.has(t.name)),
+    [digest?.tables, userTableNames],
+  )
 
   const openSessionWorkbook = (initialTableName?: string) => {
-    if (!activeSession || (activeSession.tables?.length ?? 0) === 0) return
+    if (!activeSession || userTables.length === 0) return
     openSpreadsheet({
       kind: 'session',
       title: activeSession.fileName,
       schemaName: activeSession.schemaName,
-      tables: activeSession.tables,
-      initialTableName: initialTableName ?? activeSession.primaryTable ?? activeSession.tables[0]?.name,
+      tables: userTables,
+      initialTableName: initialTableName ?? userTables[0]?.name,
     })
   }
 
   const totalRows = useMemo(
-    () =>
-      (activeSession?.tables ?? []).reduce((total, table) => total + (table?.rowCount ?? 0), 0),
-    [activeSession],
+    () => userTables.reduce((total, table) => total + (table?.rowCount ?? 0), 0),
+    [userTables],
   )
 
   const healthMetrics = useMemo(() => {
-    const allCols = (digest?.tables ?? []).flatMap((t) => t.columns ?? [])
+    const allCols = visibleDigestTables.flatMap((t) => t.columns ?? [])
     if (allCols.length === 0) {
       return { completenessPct: 100, missingColsCount: 0, totalCols: 0 }
     }
@@ -62,7 +76,7 @@ export function FilePanel() {
     const completenessPct = Math.max(0, Math.min(100, Math.round((100 - avgNullPct) * 10) / 10))
     const missingColsCount = allCols.filter((c) => (c.nullPct ?? 0) > 0).length
     return { completenessPct, missingColsCount, totalCols: allCols.length }
-  }, [digest])
+  }, [visibleDigestTables])
 
   const handleCleanData = () => {
     if (isStreaming) return
@@ -85,15 +99,45 @@ export function FilePanel() {
     )
   }
 
-  if (!activeSession) {
+  if (!activeSession || userTables.length === 0) {
     return (
       <div className="panel-empty">
         <TableIcon size={22} />
-        <p>No tables loaded</p>
-        <span>Upload a spreadsheet to inspect its fields and data health here.</span>
+        <p>No spreadsheet attached</p>
+        <span>
+          Drag and drop a CSV or Excel file into this session to inspect its sheets, columns, and data health here.
+        </span>
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept={ACCEPTED_EXTENSIONS.join(',')}
+          className="visually-hidden"
+          onChange={(e) => {
+            const files = e.target.files ? Array.from(e.target.files) : []
+            e.target.value = ''
+            if (files.length > 0) void uploadFiles(files)
+          }}
+        />
+        <button
+          type="button"
+          className="btn btn-small"
+          style={{ marginTop: 10 }}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <UploadIcon size={13} />
+          <span>Attach CSV or Excel</span>
+        </button>
       </div>
     )
   }
+
+  const fileBadge =
+    userTables.length > 1
+      ? `${userTables.length} FILES`
+      : activeSession.fileType === 'xlsx'
+        ? 'EXCEL'
+        : 'CSV'
 
   return (
     <div className="file-panel">
@@ -109,7 +153,7 @@ export function FilePanel() {
         <span className="file-card-body">
           <span className="file-card-name">{activeSession.fileName}</span>
           <span className="file-card-meta">
-            <span>{activeSession.fileType.toUpperCase()}</span>
+            <span>{fileBadge}</span>
             <span>·</span>
             <span>{formatCount(totalRows)} rows</span>
           </span>
@@ -122,8 +166,8 @@ export function FilePanel() {
 
       <div className="file-facts">
         <div className="file-fact">
-          <span className="file-fact-label">Sheets</span>
-          <span className="file-fact-value">{activeSession.tables?.length ?? 0}</span>
+          <span className="file-fact-label">Files / Sheets</span>
+          <span className="file-fact-value">{userTables.length}</span>
         </div>
         <div className="file-fact">
           <span className="file-fact-label">Total Rows</span>
@@ -184,7 +228,7 @@ export function FilePanel() {
       ) : null}
 
       <div className="file-tables">
-        {(digest?.tables ?? []).map((table) => (
+        {visibleDigestTables.map((table) => (
           <section key={table.name} className="file-table">
             <header className="file-table-head">
               <TableIcon size={14} />
@@ -233,10 +277,10 @@ export function FilePanel() {
 
         {!digest ? (
           <div className="file-panel-note">Reading columns…</div>
-        ) : (digest.tables?.length ?? 0) < (activeSession.tables?.length ?? 0) ? (
+        ) : visibleDigestTables.length < userTables.length ? (
           <div className="file-panel-note">
-            Showing the {formatCount(digest.tables?.length ?? 0)} largest of{' '}
-            {formatCount(activeSession.tables?.length ?? 0)} sheets. Ask about a specific sheet or field
+            Showing the {formatCount(visibleDigestTables.length)} largest of{' '}
+            {formatCount(userTables.length)} sheets. Ask about a specific sheet or field
             for more detail.
           </div>
         ) : null}

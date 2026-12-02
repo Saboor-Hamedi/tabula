@@ -59,11 +59,11 @@ function formatTraceStepLabel(trace: ToolTraceEntry): string {
       typeof trace.args?.title === 'string' && trace.args.title.trim().length > 0
         ? trace.args.title.trim().slice(0, 42)
         : ''
-    return title ? `Saving "${title}" to Workspace & Excel…` : 'Saving cleaned dataset to Workspace & Excel…'
+    return title ? `Preparing "${title}" spreadsheet…` : 'Preparing spreadsheet table…'
   }
-  if (trace.toolName === 'inspect_schema') return 'Inspecting dataset structure & columns'
-  if (trace.toolName === 'run_python') return 'Running Python analysis & statistical modeling'
-  return 'Querying records & computing metrics'
+  if (trace.toolName === 'inspect_schema') return 'Reading your spreadsheet columns…'
+  if (trace.toolName === 'run_python') return 'Analyzing your data & building charts…'
+  return 'Calculating metrics & insights…'
 }
 
 export const Bubble = memo(function Bubble({

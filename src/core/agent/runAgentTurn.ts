@@ -213,6 +213,14 @@ export async function runAgentTurn({
   onSaveDataset,
 }: AgentTurnInput): Promise<AgentTurnResult> {
   let lastPythonResult: PythonExecutionResult | undefined
+  let text = ''
+  const emitCodeStep = onCodeStep
+    ? (step: ExecutedCodeStep) =>
+        onCodeStep({
+          ...step,
+          anchorOffset: step.anchorOffset ?? text.length,
+        })
+    : undefined
 
   const hasAvailableTables =
     (Array.isArray(session?.tables) && session.tables.length > 0) ||
@@ -233,7 +241,7 @@ export async function runAgentTurn({
       lastPythonResult = pyResult
       onPythonResult?.(pyResult)
     },
-    onCodeStep,
+    onCodeStep: emitCodeStep,
     onSaveDataset,
   })
 
@@ -259,9 +267,8 @@ export async function runAgentTurn({
     },
   })
 
-  let text = ''
   let needsStepSeparator = false
-  let activeStreamTool: { id: string; name: string; rawJson: string } | null = null
+  let activeStreamTool: { id: string; name: string; rawJson: string; anchorOffset: number } | null = null
 
   for await (const part of result.fullStream) {
     if (signal.aborted) break
@@ -277,7 +284,7 @@ export async function runAgentTurn({
         (part as { id?: string; toolCallId?: string }).id ??
         (part as { toolCallId?: string }).toolCallId ??
         'live-stream-step'
-      activeStreamTool = { id: toolId, name: part.toolName, rawJson: '' }
+      activeStreamTool = { id: toolId, name: part.toolName, rawJson: '', anchorOffset: text.length }
       continue
     }
     if (part.type === 'tool-input-delta' && activeStreamTool) {
@@ -294,11 +301,12 @@ export async function runAgentTurn({
           isSq ? 'sql' : 'code',
         )
         if (liveCode.length > 0) {
-          onCodeStep?.({
+          emitCodeStep?.({
             id: 'live-stream-step',
             language: isSq ? 'sql' : 'python',
             code: liveCode,
             status: 'running',
+            anchorOffset: activeStreamTool.anchorOffset,
           })
         }
       }
@@ -337,36 +345,35 @@ export async function runAgentTurn({
   let answer = ''
 
   if (!signal.aborted) {
-    try {
-      const steps = await result.steps
-      const lastFinalStep = [...steps]
-        .reverse()
-        .find((s) => s.text?.trim() && (!s.toolCalls || s.toolCalls.length === 0))
-      const lastTextStep = [...steps].reverse().find((s) => s.text?.trim())
-      if (safeFinal.length > (lastFinalStep?.text?.trim().length ?? 0)) {
-        answer = finalText
-      } else if (lastFinalStep?.text?.trim()) {
-        answer = lastFinalStep.text
-      } else if (safeFinal.length > 0) {
-        answer = finalText
-      } else if (lastTextStep?.text?.trim()) {
-        answer = lastTextStep.text
-      } else if (safeText.length > 0) {
-        answer = text
-      } else {
-        const toolCalls = steps.flatMap((s) => s.toolCalls ?? [])
-        if (toolCalls.length > 0) {
-          answer = formatFallbackAnswer(lastPythonResult)
+    // Preserve the full step-by-step streamed narrative (`text`) so earlier
+    // paragraphs stay in place (Claude-Code flow) instead of being replaced by
+    // only the final step.
+    if (safeText.length > 0) {
+      answer = safeFinal.length > safeText.length ? finalText : text
+    } else if (safeFinal.length > 0) {
+      answer = finalText
+    } else {
+      try {
+        const steps = await result.steps
+        const combinedStepText = steps
+          .map((s) => s.text?.trim() ?? '')
+          .filter(Boolean)
+          .join('\n\n')
+        if (combinedStepText.length > 0) {
+          answer = combinedStepText
+        } else {
+          const toolCalls = steps.flatMap((s) => s.toolCalls ?? [])
+          if (toolCalls.length > 0) {
+            answer = formatFallbackAnswer(lastPythonResult)
+          }
         }
+      } catch {
+        answer = ''
       }
-    } catch {
-      answer = safeFinal.length > 0 ? finalText : safeText.length > 0 ? text : ''
     }
   } else {
-    answer = safeFinal.length > 0 ? finalText : text
+    answer = safeText.length > 0 ? text : finalText
   }
-
-  answer = stripLeadingPreamble(answer)
 
   if (answer.trim().length === 0) {
     throw new Error('The model returned an empty response. Try asking again.')

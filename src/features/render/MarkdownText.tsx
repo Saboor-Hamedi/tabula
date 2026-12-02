@@ -138,7 +138,7 @@ function MarkdownTable({ children }: { children: ReactNode }) {
 
 const components: Components = {
   a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noreferrer noopener">
+    <a href={href} target="_blank" rel="noreferrer noopener" className="md-nav-link">
       {children}
     </a>
   ),

@@ -1,4 +1,5 @@
 User-agent: *
 Allow: /
+Disallow: /api/
 
-Sitemap: https://tabula.app/sitemap.xml
+Sitemap: https://www.luminatabula.com/sitemap.xml

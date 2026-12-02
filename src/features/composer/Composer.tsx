@@ -6,7 +6,6 @@ import {
   humanizeColumn,
 } from '../../core/agent/suggestions'
 import { openPricingModal, useUsageStatus } from '../../core/supabase/usage'
-import { formatCount } from '../../core/utils/format'
 import { validateUserPrompt } from '../../core/utils/promptGuard'
 import {
   ActivityIcon,
@@ -30,7 +29,7 @@ import { useComposerDraft } from './useComposerDraft'
 
 export function Composer({ centered = false }: { centered?: boolean } = {}) {
   const { activeSession, sessions, digest, isStreaming, upload } = useSessionState()
-  const { sendMessage, stopStreaming, openSpreadsheet } = useSessionActions()
+  const { sendMessage, stopStreaming } = useSessionActions()
   const { usage } = useUsageStatus()
   const [value, setValue] = useComposerDraft()
 
@@ -150,12 +149,9 @@ export function Composer({ centered = false }: { centered?: boolean } = {}) {
   }
 
   const isUploadingFile = upload.phase === 'reading' || upload.phase === 'ingesting'
-  const attachedRows = useMemo(
-    () =>
-      (activeSession?.tables ?? []).reduce((sum, table) => sum + (table?.rowCount ?? 0), 0),
-    [activeSession?.tables],
+  const hasAttachedFile = Boolean(
+    activeSession && (activeSession.tables ?? []).some((t) => !t.generated),
   )
-  const hasAttachedFile = Boolean(activeSession && (activeSession.tables?.length ?? 0) > 0)
 
   return (
     <div className={`composer ${centered ? 'is-centered' : ''}`}>
@@ -164,7 +160,7 @@ export function Composer({ centered = false }: { centered?: boolean } = {}) {
           <div className="composer-gemini-welcome">
             <h1 className="composer-gemini-title">Turn your data into your next growth move.</h1>
             <p className="composer-gemini-sub">
-              Drop any CSV or Excel workbook, ask about live market trends, or paste a competitor website URL to analyze.
+              Drop a CSV or Excel file, ask about live market trends, or paste any website URL.
             </p>
           </div>
         ) : null}
@@ -228,39 +224,6 @@ export function Composer({ centered = false }: { centered?: boolean } = {}) {
               {upload.fileName || 'Attaching file…'}
             </span>
             <span className="composer-upload-pill-msg">{upload.message}</span>
-          </div>
-        ) : hasAttachedFile && activeSession && !centered ? (
-          <div className="composer-attached-row">
-            {activeSession.tables.slice(0, 4).map((table) => (
-              <button
-                key={table.name}
-                type="button"
-                className="composer-attached-file"
-                onClick={() =>
-                  openSpreadsheet({
-                    kind: 'session',
-                    title: activeSession.fileName,
-                    schemaName: activeSession.schemaName,
-                    tables: activeSession.tables,
-                    initialTableName: table.name,
-                  })
-                }
-                title={`Open ${table.name} in Excel view`}
-              >
-                <TableIcon size={12} />
-                <span className="composer-attached-name">
-                  {activeSession.tables.length === 1 ? activeSession.fileName : table.name}
-                </span>
-                <span className="composer-attached-meta">
-                  {formatCount(table.rowCount)} rows
-                </span>
-              </button>
-            ))}
-            {activeSession.tables.length > 4 ? (
-              <span className="composer-attached-meta">
-                +{activeSession.tables.length - 4} more ({formatCount(attachedRows)} total rows)
-              </span>
-            ) : null}
           </div>
         ) : null}
 

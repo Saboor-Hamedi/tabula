@@ -5,11 +5,13 @@ import { signOutAccount } from '../../core/supabase/signOut'
 import logoUrl from '../../assets/logo.png'
 import { useAuthUser, useProfile, useUserSlug } from '../auth/useProfile'
 import { BackTop } from '../common/BackTop'
-import { SidebarIcon } from '../common/Icons'
+import { SidebarIcon, SparklesIcon, TableIcon } from '../common/Icons'
 import { IconButton } from '../common/IconButton'
 import { useOnline } from '../common/useOnline'
+import { SessionStateContext } from '../session/sessionContext'
 import { Account } from './Account'
 import { Brand } from './Brand'
+import { ErrorBell } from './ErrorBell'
 import { HeaderSearch } from './HeaderSearch'
 import { Nav } from './Nav'
 
@@ -49,6 +51,7 @@ export function Header({
   onSignUp,
 }: HeaderProps) {
   const parentPublicHeaderProvided = useContext(PublicHeaderProvidedContext)
+  const sessionState = useContext(SessionStateContext)
   const { navigate } = useRouter()
   const user = useAuthUser()
   const profile = useProfile()
@@ -83,14 +86,29 @@ export function Header({
     >
       <div className="app-header-left">
         {isWorkspace ? (
-          <Link
-            to={ROUTES.landing}
-            className="workspace-header-logo-link"
-            aria-label="Lumina Tabula"
-            title="Lumina Tabula"
-          >
-            <img src={logoUrl} alt="Lumina Tabula" className="workspace-header-logo" />
-          </Link>
+          <>
+            <Link
+              to={ROUTES.landing}
+              className="workspace-header-logo-link"
+              aria-label="Lumina Tabula"
+              title="Lumina Tabula"
+            >
+              <img src={logoUrl} alt="Lumina Tabula" className="workspace-header-logo" />
+            </Link>
+            <div
+              className="workspace-mobile-title"
+              title={sessionState?.activeSession?.fileName ?? 'Lumina Tabula'}
+            >
+              {(sessionState?.activeSession?.tables ?? []).some((t) => !t.generated) ? (
+                <TableIcon size={13} className="workspace-mobile-title-icon" />
+              ) : (
+                <SparklesIcon size={13} className="workspace-mobile-title-icon" />
+              )}
+              <span className="workspace-mobile-title-text">
+                {sessionState?.activeSession?.fileName ?? 'Lumina Tabula'}
+              </span>
+            </div>
+          </>
         ) : (
           <Brand compact to={isDashboard ? userPath('/app', userSlug) : ROUTES.landing} />
         )}
@@ -117,6 +135,7 @@ export function Header({
       ) : null}
 
       <div className="app-header-right">
+        {isWorkspace ? <ErrorBell /> : null}
         {!isWorkspace ? <HeaderSearch /> : null}
 
         {!isWorkspace ? (

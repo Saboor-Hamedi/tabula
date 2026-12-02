@@ -1,5 +1,6 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { ACCEPTED_EXTENSIONS } from '../../core/constants'
+import { detectCrossTableJoins } from '../../core/profiling/detectJoins'
 import { useRouter } from '../../core/router'
 import { ROUTES } from '../../core/router/paths'
 import { openPricingModal, useUsageStatus } from '../../core/supabase/usage'
@@ -11,13 +12,16 @@ import { SessionCard } from './SessionCard'
 import { SidebarFooter } from './SidebarFooter'
 
 /**
- * Sidebar: virtualized session & dataset list, collapsed 44px rail,
+ * Sidebar: virtualized folder-and-files session tree, collapsed 44px rail,
  * IndexedDB storage indicator with clear action, and account footer.
  */
 
-const SESSION_ROW_HEIGHT = 46
+const SESSION_BASE_HEIGHT = 34
+const SUBFILE_ROW_HEIGHT = 28
+const SUBFILE_GROUP_PADDING = 8
+const JOIN_ROW_HEIGHT = 30
 const RAIL_ROW_HEIGHT = 34
-const VIRTUAL_OVERSCAN = 10
+const VIRTUAL_OVERSCAN = 8
 
 export interface SidebarProps {
   collapsed?: boolean
@@ -36,6 +40,20 @@ function toRailMonogram(name: string): string {
   return (clean.slice(0, 2) || '•').toUpperCase()
 }
 
+function findFirstVisibleIndex(offsets: number[], scrollTop: number): number {
+  let low = 0
+  let high = offsets.length - 1
+  while (low < high) {
+    const mid = (low + high) >>> 1
+    if (offsets[mid + 1] <= scrollTop) {
+      low = mid + 1
+    } else {
+      high = mid
+    }
+  }
+  return low
+}
+
 export function Sidebar({
   collapsed = false,
   onToggle,
@@ -43,7 +61,7 @@ export function Sidebar({
   closable: _closable = false,
   onSelectSessionComplete,
 }: SidebarProps) {
-  const { sessions, activeSession, upload, uploadQueue } = useSessionState()
+  const { sessions, activeSession, digest, upload, uploadQueue } = useSessionState()
   const { selectSession, uploadFiles, newChat, clearAllLocalData } = useSessionActions()
   const { usage } = useUsageStatus()
   const { path, navigate } = useRouter()
@@ -55,6 +73,7 @@ export function Sidebar({
   const [confirmClearAll, setConfirmClearAll] = useState(false)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(520)
+  const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     const el = listScrollRef.current
@@ -67,11 +86,46 @@ export function Sidebar({
     return () => observer.disconnect()
   }, [collapsed])
 
+  const detectedJoins = useMemo(() => {
+    const userTableCount = (activeSession?.tables ?? []).filter((t) => !t.generated).length
+    return activeSession && userTableCount >= 2 ? detectCrossTableJoins(digest) : []
+  }, [activeSession, digest])
+
   const filteredSessions = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase()
     if (!q) return sessions
-    return sessions.filter((s) => s.fileName.toLowerCase().includes(q))
+    return sessions.filter(
+      (s) =>
+        s.fileName.toLowerCase().includes(q) ||
+        (s.tables ?? [])
+          .filter((t) => !t.generated)
+          .some(
+            (t) =>
+              t.name.toLowerCase().includes(q) ||
+              (t.sourceFile?.toLowerCase().includes(q) ?? false),
+          ),
+    )
   }, [sessions, deferredQuery])
+
+  const isSessionExpanded = useCallback(
+    (sessionId: string, fileCount: number): boolean => {
+      if (fileCount === 0) return false
+      if (sessionId in expandedOverrides) return expandedOverrides[sessionId]
+      // Auto-expand the active session so dropped files appear immediately underneath it
+      return sessionId === activeSession?.id
+    },
+    [activeSession?.id, expandedOverrides],
+  )
+
+  const toggleSessionExpand = useCallback(
+    (sessionId: string) => {
+      setExpandedOverrides((prev) => {
+        const current = sessionId in prev ? prev[sessionId] : sessionId === activeSession?.id
+        return { ...prev, [sessionId]: !current }
+      })
+    },
+    [activeSession?.id],
+  )
 
   const totalRows = useMemo(
     () =>
@@ -88,12 +142,44 @@ export function Sidebar({
     [sessions],
   )
 
-  const rowHeight = collapsed ? RAIL_ROW_HEIGHT : SESSION_ROW_HEIGHT
-  const totalHeight = filteredSessions.length * rowHeight
-  const startIndex = Math.max(0, Math.floor(scrollTop / rowHeight) - VIRTUAL_OVERSCAN)
-  const visibleCount = Math.ceil(viewportHeight / rowHeight) + VIRTUAL_OVERSCAN * 2
-  const endIndex = Math.min(filteredSessions.length, startIndex + visibleCount)
+  // Variable-height virtualization for expanded folder->subfiles trees (scales to 10,000+ sessions)
+  const layout = useMemo(() => {
+    const offsets = new Array<number>(filteredSessions.length + 1)
+    offsets[0] = 0
+    for (let i = 0; i < filteredSessions.length; i++) {
+      const s = filteredSessions[i]
+      if (collapsed) {
+        offsets[i + 1] = offsets[i] + RAIL_ROW_HEIGHT
+      } else {
+        const fileCount = (s.tables ?? []).filter((t) => !t.generated).length
+        const expanded = isSessionExpanded(s.id, fileCount)
+        const hasJoinBar = expanded && s.id === activeSession?.id && detectedJoins.length > 0
+        const itemHeight =
+          SESSION_BASE_HEIGHT +
+          (expanded
+            ? fileCount * SUBFILE_ROW_HEIGHT + SUBFILE_GROUP_PADDING + (hasJoinBar ? JOIN_ROW_HEIGHT : 0)
+            : 0)
+        offsets[i + 1] = offsets[i] + itemHeight
+      }
+    }
+    return {
+      offsets,
+      totalHeight: offsets[filteredSessions.length] ?? 0,
+    }
+  }, [filteredSessions, collapsed, isSessionExpanded, activeSession?.id, detectedJoins.length])
+
+  const startIndex =
+    filteredSessions.length === 0
+      ? 0
+      : Math.max(0, findFirstVisibleIndex(layout.offsets, scrollTop) - VIRTUAL_OVERSCAN)
+
+  let endIndex = startIndex
+  const viewportBottom = scrollTop + viewportHeight + VIRTUAL_OVERSCAN * SESSION_BASE_HEIGHT
+  while (endIndex < filteredSessions.length && layout.offsets[endIndex] < viewportBottom) {
+    endIndex += 1
+  }
   const visibleSessions = filteredSessions.slice(startIndex, endIndex)
+  const topOffset = layout.offsets[startIndex] ?? 0
 
   // Compact 44px rail when sidebar is closed on desktop — crisp fixed-size icons/monograms, zero text squishing
   if (collapsed) {
@@ -122,18 +208,21 @@ export function Sidebar({
             type="button"
             className="sidebar-rail-icon-btn"
             onClick={() => newChat()}
-            title="New chat session"
-            aria-label="New chat session"
+            title="New session"
+            aria-label="New session"
           >
             <PlusIcon size={15} />
           </button>
-          <div style={{ height: `${totalHeight}px`, position: 'relative' }}>
+          <div style={{ width: '100%', height: `${layout.totalHeight}px`, position: 'relative' }}>
             <div
               style={{
                 position: 'absolute',
-                top: `${startIndex * RAIL_ROW_HEIGHT}px`,
+                top: `${topOffset}px`,
                 left: 0,
                 right: 0,
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
               }}
             >
               {visibleSessions.map((session) => {
@@ -219,9 +308,9 @@ export function Sidebar({
               type="button"
               className="sidebar-add-source-inline-btn"
               onClick={() => newChat()}
-              title="Start a new chat session"
+              title="Start a new session"
             >
-              <span>+ Chat</span>
+              <span>Session</span>
             </button>
             <button
               type="button"
@@ -265,9 +354,6 @@ export function Sidebar({
           onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
         >
           {(() => {
-            // Only show an uploading placeholder card in the sidebar when creating a brand-new
-            // session (no activeSession yet). When attaching files to the current session,
-            // the live upload chip renders cleanly inside the chat composer instead.
             const busyItems = activeSession
               ? []
               : uploadQueue.length > 0
@@ -323,11 +409,11 @@ export function Sidebar({
                   </div>
                 ))}
 
-                <div style={{ height: `${totalHeight}px`, position: 'relative' }}>
+                <div style={{ height: `${layout.totalHeight}px`, position: 'relative' }}>
                   <div
                     style={{
                       position: 'absolute',
-                      top: `${startIndex * SESSION_ROW_HEIGHT}px`,
+                      top: `${topOffset}px`,
                       left: 0,
                       right: 0,
                       display: 'flex',
@@ -335,21 +421,25 @@ export function Sidebar({
                       gap: '2px',
                     }}
                   >
-                    {visibleSessions.map((session) => (
-                      <div
-                        key={session.id}
-                        style={{ height: `${SESSION_ROW_HEIGHT - 2}px` }}
-                      >
+                    {visibleSessions.map((session) => {
+                      const isActive = session.id === activeSession?.id
+                      const userFileCount = (session.tables ?? []).filter((t) => !t.generated).length
+                      const expanded = isSessionExpanded(session.id, userFileCount)
+                      return (
                         <SessionCard
+                          key={session.id}
                           session={session}
-                          active={session.id === activeSession?.id}
+                          active={isActive}
+                          expanded={expanded}
+                          onToggleExpand={toggleSessionExpand}
+                          detectedJoins={isActive ? detectedJoins : undefined}
                           onSelect={(id) => {
                             selectSession(id)
                             onSelectSessionComplete?.()
                           }}
                         />
-                      </div>
-                    ))}
+                      )
+                    })}
                   </div>
                 </div>
               </>
@@ -361,7 +451,7 @@ export function Sidebar({
       </div>
 
       {sessions.length > 0 ? (
-        <div className="sidebar-storage-bar" title="Saved locally in your browser's IndexedDB">
+        <div className="sidebar-storage-bar" title="Saved locally in your browser">
           <div className="sidebar-storage-info">
             <DatabaseIcon size={12} />
             <span>
@@ -393,7 +483,7 @@ export function Sidebar({
               type="button"
               className="sidebar-storage-clear-btn"
               onClick={() => setConfirmClearAll(true)}
-              title="Delete all locally saved sessions and files from IndexedDB"
+              title="Delete all saved sessions and files"
               aria-label="Delete all saved sessions"
             >
               <TrashIcon size={12} />

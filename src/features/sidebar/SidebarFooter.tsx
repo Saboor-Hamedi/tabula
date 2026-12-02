@@ -2,24 +2,29 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from '../../core/router'
 import { ROUTES, userPath } from '../../core/router/paths'
 import { signOutAccount } from '../../core/supabase/signOut'
-import { useUsageStatus } from '../../core/supabase/usage'
-import { SettingsIcon, UserIcon } from '../common/Icons'
+import { openPricingModal, useUsageStatus } from '../../core/supabase/usage'
+import {
+  ActivityIcon,
+  SettingsIcon,
+  SparklesIcon,
+  UserIcon,
+} from '../common/Icons'
 import { useSessionActions } from '../SessionProvider'
-import { useAuthUser, useIsAdmin, useProfile, useUserSlug } from '../auth/useProfile'
+import { useAuthUser, useProfile, useUserSlug } from '../auth/useProfile'
 import { UsageQuotaCard } from '../billing/UsageQuotaCard'
 
 /**
  * Sidebar footer.
  *
- * Shows the user account menu (plus Dashboard link for administrators and Sign out),
- * and the Settings button for administrators only.
+ * Unified account panel combining avatar, email, Premium/Free plan badge,
+ * and the Settings button (for Premium/subscribed users) on one clean surface,
+ * paired with a refined upward account dropdown.
  */
 export function SidebarFooter() {
   const { openSettings } = useSessionActions()
   const { navigate } = useRouter()
   const user = useAuthUser()
   const profile = useProfile()
-  const isAdmin = useIsAdmin()
   const userSlug = useUserSlug()
   const { usage } = useUsageStatus()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -47,24 +52,15 @@ export function SidebarFooter() {
   const displayName = profile?.display_name || email.split('@')[0] || 'User'
   const initial = displayName.trim().charAt(0).toUpperCase() || 'U'
   const avatarUrl = profile?.avatar_url ?? null
-  const tierText = usage?.isAdmin
-    ? 'Admin'
-    : usage?.tier === 'pro'
-      ? 'Plus'
-      : usage?.tier === 'enterprise'
-        ? 'Enterprise'
-        : usage?.trialExpired
-          ? 'Trial Ended'
-          : 'Trial'
   const isPaidTier = Boolean(
     usage?.isAdmin ||
       usage?.tier === 'pro' ||
       usage?.tier === 'enterprise',
   )
+  const tierText = isPaidTier ? 'Premium' : 'Free'
 
   return (
-    <>
-      <div className="sidebar-footer" ref={menuRef}>
+    <div className="sidebar-footer" ref={menuRef}>
       {menuOpen && user ? (
         <div className="sidebar-account-menu" role="menu">
           <div className="account-menu-header">
@@ -79,7 +75,9 @@ export function SidebarFooter() {
               <span className="account-menu-name">{displayName}</span>
               <span className="account-menu-email">{email}</span>
             </div>
-            {isAdmin ? <span className="sidebar-account-badge is-pro">Admin</span> : null}
+            <span className={`account-menu-tier-pill ${isPaidTier ? 'is-pro' : 'is-free'}`}>
+              {tierText}
+            </span>
           </div>
 
           <UsageQuotaCard />
@@ -95,8 +93,39 @@ export function SidebarFooter() {
               navigate(userPath('/app', userSlug))
             }}
           >
-            <span>Dashboard & Quota</span>
+            <ActivityIcon size={13} />
+            <span>Dashboard & Usage</span>
           </button>
+
+          {isPaidTier ? (
+            <button
+              type="button"
+              className="account-menu-item"
+              role="menuitem"
+              onClick={() => {
+                setMenuOpen(false)
+                openSettings()
+              }}
+            >
+              <SettingsIcon size={13} />
+              <span>Settings</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="account-menu-item is-upgrade"
+              role="menuitem"
+              onClick={() => {
+                setMenuOpen(false)
+                openPricingModal('upgrade')
+              }}
+            >
+              <SparklesIcon size={13} />
+              <span>Upgrade to Premium</span>
+            </button>
+          )}
+
+          <div className="account-menu-divider" />
 
           <button
             type="button"
@@ -113,10 +142,10 @@ export function SidebarFooter() {
       ) : null}
 
       {user ? (
-        <div className="sidebar-account-block">
+        <div className={`sidebar-account-bar ${menuOpen ? 'is-active' : ''}`}>
           <button
             type="button"
-            className={`sidebar-account-btn ${menuOpen ? 'is-active' : ''}`}
+            className="sidebar-account-trigger"
             onClick={() => setMenuOpen(!menuOpen)}
             title={`${displayName} (${user.email})`}
             aria-label={`Account menu for ${displayName}`}
@@ -130,39 +159,43 @@ export function SidebarFooter() {
               )}
             </span>
             <span className="sidebar-account-name">{email || displayName}</span>
-            {usage ? (
-              <span className={`account-menu-tier-pill ${isPaidTier ? 'is-pro' : 'is-free'}`}>
-                {tierText}
-              </span>
-            ) : null}
+            <span className={`account-menu-tier-pill ${isPaidTier ? 'is-pro' : 'is-free'}`}>
+              {tierText}
+            </span>
           </button>
+
+          {isPaidTier ? (
+            <button
+              type="button"
+              className="sidebar-settings-inline-btn"
+              onClick={(e) => {
+                e.stopPropagation()
+                setMenuOpen(false)
+                openSettings()
+              }}
+              title="Settings"
+              aria-label="Open settings"
+            >
+              <SettingsIcon size={14} />
+            </button>
+          ) : null}
         </div>
       ) : (
-        <button
-          type="button"
-          className="sidebar-account-btn"
-          onClick={() => navigate(ROUTES.signIn)}
-          title="Free Guest Trial — Sign in or create a free account"
-        >
-          <span className="sidebar-account-avatar">
-            <UserIcon size={12} />
-          </span>
-          <span className="sidebar-account-name">Guest</span>
-          <span className="account-menu-tier-pill is-free">Free</span>
-        </button>
+        <div className="sidebar-account-bar">
+          <button
+            type="button"
+            className="sidebar-account-trigger"
+            onClick={() => navigate(ROUTES.signIn)}
+            title="Sign in or create a free account"
+          >
+            <span className="sidebar-account-avatar">
+              <UserIcon size={12} />
+            </span>
+            <span className="sidebar-account-name">Guest</span>
+            <span className="account-menu-tier-pill is-free">Free</span>
+          </button>
+        </div>
       )}
-
-      {isAdmin ? (
-        <button
-          type="button"
-          className="sidebar-settings-btn"
-          onClick={openSettings}
-          title="Settings"
-        >
-          <SettingsIcon size={15} />
-        </button>
-      ) : null}
-      </div>
-    </>
+    </div>
   )
 }

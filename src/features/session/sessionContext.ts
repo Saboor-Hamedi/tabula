@@ -56,6 +56,7 @@ export interface SessionActions {
   newChat: () => void
   selectSession: (sessionId: string) => void
   deleteSession: (sessionId: string) => Promise<void>
+  removeSessionTable: (sessionId: string, tableName: string) => Promise<void>
   clearAllLocalData: () => Promise<void>
   sendMessage: (text: string, options?: { hiddenContext?: string }) => Promise<void>
   stopStreaming: () => void

@@ -11,8 +11,84 @@ import { isIP } from 'node:net'
 const FETCH_TIMEOUT_MS = 12_000
 const MAX_HTML_BYTES = 2.5 * 1024 * 1024
 const MAX_REDIRECTS = 4
+const TREND_FRESH_TTL_MS = 10 * 60 * 1000 // 10 minutes fresh
+const TREND_STALE_TTL_MS = 2 * 60 * 60 * 1000 // 2 hours stale fallback on upstream error/429
+const TREND_BACKOFF_MS = 5 * 60 * 1000 // 5 minutes circuit-breaker cooldown on 429/5xx
+const MAX_TREND_CACHE_ENTRIES = 120
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+/**
+ * Million-user scale protection for public trend feeds:
+ * - Bounded SWR cache (10m fresh / 2h stale fallback)
+ * - Singleflight in-flight coalescing (10,000 concurrent users -> 1 upstream fetch)
+ * - Per-provider circuit breaker on HTTP 429/5xx
+ */
+const trendFeedCache = new Map()
+const trendInFlight = new Map()
+const trendBackoffUntil = new Map()
+
+export function resetTrendCaches() {
+  trendFeedCache.clear()
+  trendInFlight.clear()
+  trendBackoffUntil.clear()
+}
+
+export async function fetchWithTrendCache(cacheKey, fetcher, options = {}) {
+  const now = options.now ?? Date.now()
+  const freshTtlMs = options.freshTtlMs ?? TREND_FRESH_TTL_MS
+  const staleTtlMs = options.staleTtlMs ?? TREND_STALE_TTL_MS
+  const backoffMs = options.backoffMs ?? TREND_BACKOFF_MS
+
+  const cached = trendFeedCache.get(cacheKey)
+  if (cached && now - cached.fetchedAt < freshTtlMs) {
+    return cached.data
+  }
+
+  // If circuit breaker is open, serve stale cache (if within 2h) without hammering upstream
+  const backoffUntil = trendBackoffUntil.get(cacheKey) ?? 0
+  if (now < backoffUntil) {
+    if (cached && now - cached.fetchedAt < staleTtlMs) return cached.data
+    return []
+  }
+
+  // Singleflight: coalesce concurrent misses into one shared upstream request
+  const existing = trendInFlight.get(cacheKey)
+  if (existing) {
+    return existing
+  }
+
+  const promise = (async () => {
+    try {
+      const fresh = await fetcher()
+      if (Array.isArray(fresh) && fresh.length > 0) {
+        if (trendFeedCache.size >= MAX_TREND_CACHE_ENTRIES && !trendFeedCache.has(cacheKey)) {
+          const oldestKey = trendFeedCache.keys().next().value
+          if (oldestKey !== undefined) trendFeedCache.delete(oldestKey)
+        }
+        trendFeedCache.set(cacheKey, { data: fresh, fetchedAt: Date.now() })
+        trendBackoffUntil.delete(cacheKey)
+        return fresh
+      }
+      // Empty response: serve stale data if still valid
+      if (cached && Date.now() - cached.fetchedAt < staleTtlMs) {
+        return cached.data
+      }
+      return []
+    } catch {
+      trendBackoffUntil.set(cacheKey, Date.now() + backoffMs)
+      if (cached && Date.now() - cached.fetchedAt < staleTtlMs) {
+        return cached.data
+      }
+      return []
+    } finally {
+      trendInFlight.delete(cacheKey)
+    }
+  })()
+
+  trendInFlight.set(cacheKey, promise)
+  return promise
+}
 
 const REGION_MAP = {
   id: { gl: 'ID', hl: 'en-ID', ceid: 'ID:en', ddg: 'id-en', name: 'Indonesia' },
@@ -45,9 +121,16 @@ const REGION_MAP = {
   vietnam: { gl: 'VN', hl: 'en-VN', ceid: 'VN:en', ddg: 'vn-en', name: 'Vietnam' },
 }
 
-function resolveRegion(region) {
+function resolveRegion(region, queryHint = '') {
   const key = String(region ?? '').trim().toLowerCase()
   if (!key || key === 'global' || key === 'world') {
+    // Auto-infer region from query text if user asked e.g. "trending in Indonesia"
+    const lowerQuery = String(queryHint ?? '').toLowerCase()
+    for (const [k, info] of Object.entries(REGION_MAP)) {
+      if (k.length >= 4 && new RegExp(`\\b${k}\\b`, 'i').test(lowerQuery)) {
+        return info
+      }
+    }
     return { gl: 'US', hl: 'en-US', ceid: 'US:en', ddg: 'wt-wt', name: 'Global' }
   }
   if (REGION_MAP[key]) return REGION_MAP[key]
@@ -688,6 +771,173 @@ async function searchGoogleNewsRss(query, regionInfo, limit) {
   return results
 }
 
+function readXmlTag(block, tagName) {
+  const re = new RegExp(`<${tagName}[^>]*>([\\s\\S]*?)<\\/${tagName}>`, 'i')
+  const match = re.exec(block)
+  if (!match?.[1]) return ''
+  return decodeHtmlEntities(match[1].replace(/<!\[CDATA\[|\]\]>/g, '')).trim()
+}
+
+/** Parses Google Trends live RSS XML into ranked trending topics with traffic volume. */
+export function parseGoogleTrendsRss(xml, limit = 15) {
+  const trends = []
+  const itemRe = /<item>([\s\S]*?)<\/item>/gi
+  let match
+  while ((match = itemRe.exec(String(xml ?? ''))) !== null && trends.length < limit) {
+    const block = match[1]
+    const topic = readXmlTag(block, 'title')
+    if (!topic) continue
+    const traffic = readXmlTag(block, 'ht:approx_traffic') || undefined
+    const publishedAt = readXmlTag(block, 'pubDate') || undefined
+    const newsTitle = readXmlTag(block, 'ht:news_item_title') || undefined
+    const newsUrl = readXmlTag(block, 'ht:news_item_url') || readXmlTag(block, 'link') || undefined
+    const newsSource = readXmlTag(block, 'ht:news_item_source') || 'Google Trends'
+
+    trends.push({
+      rank: trends.length + 1,
+      topic: topic.slice(0, 140),
+      traffic,
+      publishedAt,
+      headline: newsTitle ? newsTitle.slice(0, 180) : undefined,
+      url: newsUrl && /^https?:\/\//i.test(newsUrl) ? newsUrl : `https://trends.google.com/trends/explore?q=${encodeURIComponent(topic)}`,
+      source: newsSource,
+    })
+  }
+  return trends
+}
+
+async function fetchGoogleTrendsRss(regionInfo, limit = 15) {
+  const geo = regionInfo.gl || 'US'
+  const items = await fetchWithTrendCache(`gtrends:${geo}`, async () => {
+    const url = `https://trends.google.com/trending/rss?geo=${encodeURIComponent(geo)}`
+    const res = await fetch(url, {
+      method: 'GET',
+      signal: AbortSignal.timeout(8_000),
+      headers: {
+        'user-agent': USER_AGENT,
+        accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
+      },
+    })
+    if (res.status === 429 || res.status >= 500) {
+      throw new Error(`Google Trends HTTP ${res.status}`)
+    }
+    if (!res.ok) return []
+    const xml = await res.text()
+    return parseGoogleTrendsRss(xml, 20)
+  })
+  return items.slice(0, limit)
+}
+
+/** Parses live X/Twitter country trend lists from Trends24 / GetDayTrends HTML. */
+export function parseSocialTrendsHtml(html, sourceName = 'Trends24', limit = 15) {
+  const raw = String(html ?? '')
+  const trends = []
+  const seen = new Set()
+
+  // Trends24 format: first <ol class="trend-card__list"> holds the most recent hour
+  const listMatch = /<ol[^>]*class="[^"]*trend-card__list[^"]*"[^>]*>([\s\S]*?)<\/ol>/i.exec(raw)
+  const targetBlock = listMatch?.[1] ?? raw
+
+  const liRe = /<li\b[^>]*>([\s\S]*?)<\/li>/gi
+  let m
+  while ((m = liRe.exec(targetBlock)) !== null && trends.length < limit) {
+    const li = m[1]
+    const anchorMatch = /<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i.exec(li)
+    if (!anchorMatch) continue
+    const href = decodeHtmlEntities(anchorMatch[1]).trim()
+    const tag = stripTags(anchorMatch[2]).slice(0, 100)
+    if (!tag || tag.length < 2) continue
+    const key = tag.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+
+    const volMatch =
+      /<span[^>]*class="[^"]*(?:tweet-count|count|volume)[^"]*"[^>]*>([\s\S]*?)<\/span>/i.exec(li)
+    const volume = volMatch?.[1] ? stripTags(volMatch[1]).slice(0, 30) : undefined
+    const url = /^https?:\/\//i.test(href)
+      ? href
+      : `https://x.com/search?q=${encodeURIComponent(tag)}`
+
+    trends.push({
+      rank: trends.length + 1,
+      tag,
+      volume: volume || undefined,
+      url,
+      source: sourceName,
+    })
+  }
+
+  // Fallback for GetDayTrends table rows (<td class="main"><a ...>Tag</a>...</td>)
+  if (trends.length === 0) {
+    const tdRe = /<td[^>]*class="[^"]*main[^"]*"[^>]*>[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>([\s\S]*?)<\/td>/gi
+    while ((m = tdRe.exec(raw)) !== null && trends.length < limit) {
+      const tag = stripTags(m[2]).slice(0, 100)
+      if (!tag || seen.has(tag.toLowerCase())) continue
+      seen.add(tag.toLowerCase())
+      const volMatch = /(\d[\d.,]*\s*[KMB]?\+?\s*tweets?)/i.exec(stripTags(m[3]))
+      trends.push({
+        rank: trends.length + 1,
+        tag,
+        volume: volMatch?.[1] || undefined,
+        url: `https://x.com/search?q=${encodeURIComponent(tag)}`,
+        source: sourceName,
+      })
+    }
+  }
+
+  return trends
+}
+
+async function fetchLiveSocialTrends(regionInfo, limit = 15) {
+  const slug =
+    regionInfo.name === 'Global'
+      ? ''
+      : regionInfo.name.toLowerCase().replace(/\s+/g, '-').replace(/[^a-z-]/g, '')
+
+  const items = await fetchWithTrendCache(`social:${slug || 'global'}`, async () => {
+    const candidates = [
+      {
+        name: 'Trends24 (X/Twitter)',
+        url: slug ? `https://trends24.in/${slug}/` : 'https://trends24.in/',
+      },
+      {
+        name: 'GetDayTrends (X/Twitter)',
+        url: slug ? `https://getdaytrends.com/${slug}/` : 'https://getdaytrends.com/',
+      },
+    ]
+
+    let lastStatusError = null
+    for (const candidate of candidates) {
+      try {
+        const res = await fetch(candidate.url, {
+          method: 'GET',
+          signal: AbortSignal.timeout(7_000),
+          headers: {
+            'user-agent': USER_AGENT,
+            accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+            'accept-language': 'en-US,en;q=0.9',
+          },
+        })
+        if (res.status === 429 || res.status >= 500) {
+          lastStatusError = new Error(`${candidate.name} HTTP ${res.status}`)
+          continue
+        }
+        if (!res.ok) continue
+        const html = await res.text()
+        const parsed = parseSocialTrendsHtml(html, candidate.name, 20)
+        if (parsed.length > 0) return parsed
+      } catch (err) {
+        lastStatusError = err
+      }
+    }
+
+    if (lastStatusError) throw lastStatusError
+    return []
+  })
+
+  return items.slice(0, limit)
+}
+
 async function searchTavily(query, mode, limit, apiKey) {
   const res = await fetch('https://api.tavily.com/search', {
     method: 'POST',
@@ -735,13 +985,25 @@ export async function searchWeb({ query, mode = 'web', region = '', limit = 8 })
   const startedAt = Date.now()
   const safeLimit = Math.max(2, Math.min(12, Number(limit) || 8))
   const safeMode = mode === 'trends' || mode === 'news' ? mode : 'web'
-  const regionInfo = resolveRegion(region)
+  const regionInfo = resolveRegion(region, cleanQuery)
+
+  // In trends mode, pull real-time Google Trends RSS + live X/Twitter country hashtags in parallel
+  const liveTrendsPromise =
+    safeMode === 'trends'
+      ? Promise.all([
+          fetchGoogleTrendsRss(regionInfo, 15).catch(() => []),
+          fetchLiveSocialTrends(regionInfo, 15).catch(() => []),
+        ])
+      : Promise.resolve([[], []])
 
   // Prefer Tavily if configured on the server
   const tavilyKey = String(process.env.TAVILY_API_KEY ?? '').trim()
   if (tavilyKey) {
     try {
-      const tavily = await searchTavily(cleanQuery, safeMode, safeLimit, tavilyKey)
+      const [tavily, [liveGoogleTrends, liveSocialTrends]] = await Promise.all([
+        searchTavily(cleanQuery, safeMode, safeLimit, tavilyKey),
+        liveTrendsPromise,
+      ])
       if (tavily && tavily.results.length > 0) {
         return {
           query: cleanQuery,
@@ -750,6 +1012,8 @@ export async function searchWeb({ query, mode = 'web', region = '', limit = 8 })
           provider: 'tavily',
           elapsedMs: Date.now() - startedAt,
           answer: tavily.answer,
+          ...(liveGoogleTrends.length > 0 ? { liveGoogleTrends } : {}),
+          ...(liveSocialTrends.length > 0 ? { liveSocialTrends } : {}),
           results: tavily.results,
         }
       }
@@ -758,13 +1022,18 @@ export async function searchWeb({ query, mode = 'web', region = '', limit = 8 })
     }
   }
 
-  // Built-in zero-config engines (Google News RSS + DuckDuckGo HTML)
+  // Built-in zero-config engines (Google Trends RSS + Live X/Twitter + Google News RSS + DuckDuckGo HTML)
   let results = []
+  let liveGoogleTrends = []
+  let liveSocialTrends = []
   if (safeMode === 'trends' || safeMode === 'news') {
-    const [newsResults, webResults] = await Promise.all([
+    const [newsResults, webResults, [googleTrends, socialTrends]] = await Promise.all([
       searchGoogleNewsRss(cleanQuery, regionInfo, Math.ceil(safeLimit * 0.7)).catch(() => []),
       searchDuckDuckGo(cleanQuery, regionInfo, Math.ceil(safeLimit * 0.5)).catch(() => []),
+      liveTrendsPromise,
     ])
+    liveGoogleTrends = googleTrends
+    liveSocialTrends = socialTrends
     results = [...newsResults, ...webResults]
   } else {
     const webResults = await searchDuckDuckGo(cleanQuery, regionInfo, safeLimit).catch(() => [])
@@ -787,13 +1056,20 @@ export async function searchWeb({ query, mode = 'web', region = '', limit = 8 })
     if (deduped.length >= safeLimit) break
   }
 
+  const providers = []
+  if (liveGoogleTrends.length > 0) providers.push('google-trends-rss')
+  if (liveSocialTrends.length > 0) providers.push('x-trends-live')
+  providers.push(safeMode === 'trends' || safeMode === 'news' ? 'google-news+duckduckgo' : 'duckduckgo')
+
   return {
     query: cleanQuery,
     mode: safeMode,
     region: regionInfo.name,
-    provider: safeMode === 'trends' || safeMode === 'news' ? 'google-news+duckduckgo' : 'duckduckgo',
+    provider: providers.join('+'),
     elapsedMs: Date.now() - startedAt,
     resultCount: deduped.length,
+    ...(liveGoogleTrends.length > 0 ? { liveGoogleTrends } : {}),
+    ...(liveSocialTrends.length > 0 ? { liveSocialTrends } : {}),
     results: deduped,
   }
 }

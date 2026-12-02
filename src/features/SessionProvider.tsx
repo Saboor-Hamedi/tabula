@@ -32,8 +32,12 @@ import { buildExtraDatasets } from "../core/python/extraDatasets";
 import {
   buildLocalSuggestions,
 } from "../core/agent/suggestions";
-import { runAgentTurn, stripLeadingPreamble } from "../core/agent/runAgentTurn";
-import { generateSmartSessionTitle, isGenericSessionTitle } from "../core/agent/sessionNaming";
+import { runAgentTurn } from "../core/agent/runAgentTurn";
+import {
+  generateSessionTitleFromResponse,
+  generateSmartSessionTitle,
+  isGenericSessionTitle,
+} from "../core/agent/sessionNaming";
 import type { SaveDatasetReceipt, SaveDatasetRequest } from "../core/agent/datasetTools";
 import { buildTraceExport, traceExportFileName } from "../core/agent/trace";
 import {
@@ -83,6 +87,7 @@ import {
   MAX_UPLOAD_BYTES,
 } from "../core/constants";
 import { recordMetric } from "../core/metrics";
+import { reportDiagnostic } from "../core/diagnostics";
 import { getBillingBlockReason } from "../core/deepseek/client";
 import {
   canUseWorkspaceAnalysis,
@@ -554,14 +559,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           throw new Error("No readable tables were found in this file.");
         }
 
+        const taggedTables = result.tables.map((t) => ({
+          ...t,
+          sourceFile: t.sourceFile ?? file.name,
+        }));
+
         const mergedTables = attachToCurrentSession && currentSession
           ? [
               ...currentSession.tables.filter(
-                (existing) => !result.tables.some((added) => added.name === existing.name),
+                (existing) => !taggedTables.some((added) => added.name === existing.name),
               ),
-              ...result.tables,
+              ...taggedTables,
             ]
-          : result.tables;
+          : taggedTables;
 
         const resolvedName =
           attachToCurrentSession && currentSession && !isGenericSessionTitle(currentSession.fileName)
@@ -648,6 +658,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             : `Loaded ${result.tables.length} table${result.tables.length === 1 ? "" : "s"}.`,
         });
       } catch (error) {
+        reportDiagnostic(error, "upload", { fileName: file.name });
         updateUploadProgress(queueId, {
           phase: "error",
           fileName: file.name,
@@ -672,42 +683,80 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const file = new File([request.csvContent], request.fileName, {
         type: "text/csv;charset=utf-8",
       });
-      const newSessionId = createId();
+      const currentSession = activeSessionRef.current;
+      const attachToActive = Boolean(currentSession);
+      const targetSessionId = attachToActive && currentSession ? currentSession.id : createId();
+      const targetSchemaName =
+        attachToActive && currentSession
+          ? currentSession.schemaName
+          : buildSchemaName(targetSessionId);
+      const existingTableNames =
+        attachToActive && currentSession
+          ? currentSession.tables.map((t) => t.name)
+          : undefined;
+
       const { result } = await ingestWithWorkerRecovery({
         kind: "csv",
         file,
-        sessionId: newSessionId,
+        sessionId: targetSessionId,
+        schemaName: targetSchemaName,
+        existingTableNames,
       });
 
       if (result.tables.length === 0) {
         throw new Error("Could not create a DuckDB table from the generated dataset.");
       }
 
-      const schemaName = buildSchemaName(newSessionId);
-      const tableName = result.primaryTable ?? result.tables[0].name;
-      const newSession: Session = {
-        id: newSessionId,
-        fileName: file.name,
-        fileType: "csv",
-        fileSize: file.size,
-        uploadedAt: Date.now(),
-        schemaName,
-        tables: result.tables,
-        primaryTable: tableName,
-      };
+      const taggedTables = result.tables.map((t) => ({
+        ...t,
+        sourceFile: t.sourceFile ?? file.name,
+        generated: true,
+      }));
+      const mergedTables =
+        attachToActive && currentSession
+          ? [
+              ...currentSession.tables.filter(
+                (existing) => !taggedTables.some((added) => added.name === existing.name),
+              ),
+              ...taggedTables,
+            ]
+          : taggedTables;
 
-      fileCacheRef.current.set(newSessionId, file);
-      registerSession(newSession);
+      const tableName = taggedTables[0].name;
+      const updatedSession: Session = attachToActive && currentSession
+        ? {
+            ...currentSession,
+            fileSize: (currentSession.fileSize || 0) + file.size,
+            tables: mergedTables,
+            primaryTable: currentSession.primaryTable ?? tableName,
+          }
+        : {
+            id: targetSessionId,
+            fileName: file.name,
+            fileType: "csv",
+            fileSize: file.size,
+            uploadedAt: Date.now(),
+            schemaName: targetSchemaName,
+            tables: mergedTables,
+            primaryTable: tableName,
+          };
 
-      const nextDigest = await refreshDigest(newSession);
+      if (attachToActive && activeSessionRef.current?.id === targetSessionId) {
+        activeSessionRef.current = updatedSession;
+      }
+
+      fileCacheRef.current.set(targetSessionId, file);
+      registerSession(updatedSession);
+
+      const nextDigest = await refreshDigest(updatedSession);
       await Promise.all([
-        saveSessionFile(newSessionId, file, workspaceScope),
+        saveSessionFile(targetSessionId, file, workspaceScope),
         savePersistedSession(
           {
-            id: newSessionId,
-            session: newSession,
-            messages: [],
-            traces: [],
+            id: targetSessionId,
+            session: updatedSession,
+            messages: attachToActive ? (messagesBySession[targetSessionId] ?? []) : [],
+            traces: attachToActive ? (tracesBySession[targetSessionId] ?? []) : [],
             digest: nextDigest ?? undefined,
             updatedAt: Date.now(),
           },
@@ -716,36 +765,40 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       ]);
 
       setSessions((previous) => {
-        const nextSessions = [newSession, ...previous];
+        const nextSessions = attachToActive
+          ? previous.map((s) => (s.id === targetSessionId ? updatedSession : s))
+          : [updatedSession, ...previous];
         saveWorkspaceCache(
           {
             sessions: nextSessions,
-            activeSessionId: activeSessionId ?? newSessionId,
+            activeSessionId: activeSessionId ?? targetSessionId,
             messagesBySession,
             digestBySession: nextDigest
-              ? { ...digestBySession, [newSessionId]: nextDigest }
+              ? { ...digestBySession, [targetSessionId]: nextDigest }
               : digestBySession,
           },
           workspaceScope,
         );
         return nextSessions;
       });
-      setMessagesBySession((previous) => ({
-        ...previous,
-        [newSessionId]: previous[newSessionId] ?? [],
-      }));
-      setTracesBySession((previous) => ({
-        ...previous,
-        [newSessionId]: previous[newSessionId] ?? [],
-      }));
+      if (!attachToActive) {
+        setMessagesBySession((previous) => ({
+          ...previous,
+          [targetSessionId]: previous[targetSessionId] ?? [],
+        }));
+        setTracesBySession((previous) => ({
+          ...previous,
+          [targetSessionId]: previous[targetSessionId] ?? [],
+        }));
+      }
 
       return {
-        sessionId: newSessionId,
+        sessionId: targetSessionId,
         fileName: file.name,
-        schemaName,
+        schemaName: targetSchemaName,
         tableName,
-        rowCount: result.tables[0]?.rowCount ?? request.rowCount,
-        columnCount: result.tables[0]?.columnCount ?? request.columns.length,
+        rowCount: taggedTables[0]?.rowCount ?? request.rowCount,
+        columnCount: taggedTables[0]?.columnCount ?? request.columns.length,
       };
     },
     [
@@ -754,6 +807,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       ingestWithWorkerRecovery,
       messagesBySession,
       refreshDigest,
+      tracesBySession,
       workspaceScope,
     ],
   );
@@ -839,9 +893,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           message: "Loading…",
         })),
       ]);
-      await Promise.allSettled(
-        entries.map(({ id, file }) => processQueuedFile(file, id)),
-      );
+      // Process files sequentially so dropping multiple files (e.g. 10 CSV/Excel files at once)
+      // attaches every file cleanly into the same active session without table-list race conditions.
+      for (const { id, file } of entries) {
+        await processQueuedFile(file, id).catch(() => undefined);
+      }
     },
     [processQueuedFile],
   );
@@ -1162,6 +1218,93 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     ],
   );
 
+  const removeSessionTable = useCallback(
+    async (sessionId: string, tableName: string) => {
+      const target = sessions.find((s) => s.id === sessionId);
+      if (!target) return;
+
+      const remainingTables = target.tables.filter((t) => t.name !== tableName);
+      if (remainingTables.length === target.tables.length) return;
+
+      if (dbHandleRef.current && hasDuckDBHandle()) {
+        try {
+          await dbHandleRef.current.connection.query(
+            `DROP TABLE IF EXISTS ${quoteIdent(target.schemaName)}.${quoteIdent(tableName)}`,
+          );
+        } catch (err) {
+          reportDiagnostic(err, "workspace", { fileName: tableName });
+        }
+      }
+
+      const nextPrimary =
+        target.primaryTable === tableName
+          ? (remainingTables[0]?.name ?? null)
+          : target.primaryTable;
+      const hasUserTables = remainingTables.some((t) => !t.generated);
+      const updatedSession: Session = {
+        ...target,
+        tables: remainingTables,
+        primaryTable: nextPrimary,
+        fileType: hasUserTables ? target.fileType : "chat",
+      };
+
+      if (activeSessionRef.current?.id === sessionId) {
+        activeSessionRef.current = updatedSession;
+      }
+      unregisterSession(sessionId);
+      registerSession(updatedSession);
+
+      const nextDigest =
+        remainingTables.length > 0 ? await refreshDigest(updatedSession) : null;
+      if (remainingTables.length === 0) {
+        setDigestBySession((prev) => {
+          const next = { ...prev };
+          delete next[sessionId];
+          return next;
+        });
+      }
+
+      setSessions((previous) => {
+        const nextSessions = previous.map((s) =>
+          s.id === sessionId ? updatedSession : s,
+        );
+        saveWorkspaceCache(
+          {
+            sessions: nextSessions,
+            activeSessionId,
+            messagesBySession,
+            digestBySession: nextDigest
+              ? { ...digestBySession, [sessionId]: nextDigest }
+              : digestBySession,
+          },
+          workspaceScope,
+        );
+        return nextSessions;
+      });
+
+      await savePersistedSession(
+        {
+          id: sessionId,
+          session: updatedSession,
+          messages: messagesBySession[sessionId] ?? [],
+          traces: tracesBySession[sessionId] ?? [],
+          digest: nextDigest ?? undefined,
+          updatedAt: Date.now(),
+        },
+        workspaceScope,
+      ).catch(() => undefined);
+    },
+    [
+      activeSessionId,
+      digestBySession,
+      messagesBySession,
+      refreshDigest,
+      sessions,
+      tracesBySession,
+      workspaceScope,
+    ],
+  );
+
   const clearAllLocalData = useCallback(async () => {
     abortRef.current?.abort();
     abortRef.current = null;
@@ -1346,7 +1489,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 (s.language === step.language && s.code.trim() === step.code.trim()),
             );
             if (existingIdx >= 0) {
-              turnCodeSteps[existingIdx] = step;
+              const prev = turnCodeSteps[existingIdx];
+              turnCodeSteps[existingIdx] = {
+                ...step,
+                anchorOffset: prev.anchorOffset ?? step.anchorOffset,
+              };
             } else {
               turnCodeSteps.push(step);
             }
@@ -1357,10 +1504,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
                 ...previous,
                 [sessionId]: list.map((message) => {
                   if (message.id !== assistantId) return message;
-                  const stripped = stripLeadingPreamble(message.content);
                   return {
                     ...message,
-                    content: stripped.length === 0 ? '' : message.content,
                     codeSteps: [...turnCodeSteps],
                   };
                 }),
@@ -1396,6 +1541,49 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           ...(turnCodeSteps.length > 0 ? { codeSteps: [...turnCodeSteps] } : {}),
         });
 
+        // If the session opened with a greeting or single word (e.g. "Hello"),
+        // name it cleanly in 3-5 words from the agent's response.
+        const latestSession = activeSessionRef.current?.id === sessionId
+          ? activeSessionRef.current
+          : session;
+        if (latestSession && isGenericSessionTitle(latestSession.fileName)) {
+          const responseTitle = generateSessionTitleFromResponse(result.text, text);
+          const renamedSession: Session = {
+            ...latestSession,
+            fileName: responseTitle,
+          };
+          session = renamedSession;
+          if (activeSessionRef.current?.id === sessionId) {
+            activeSessionRef.current = renamedSession;
+          }
+          unregisterSession(sessionId);
+          registerSession(renamedSession);
+          setSessions((previous) =>
+            previous.map((item) => (item.id === sessionId ? renamedSession : item)),
+          );
+          void savePersistedSession(
+            {
+              id: sessionId,
+              session: renamedSession,
+              messages: [
+                ...history,
+                userMessage,
+                {
+                  ...assistantMessage,
+                  content: result.text,
+                  usage: result.usage,
+                  ...(turnImages.length > 0 ? { images: turnImages } : {}),
+                  ...(turnCodeSteps.length > 0 ? { codeSteps: [...turnCodeSteps] } : {}),
+                },
+              ],
+              traces: tracesBySession[sessionId] ?? [],
+              digest: digestBySession[sessionId],
+              updatedAt: Date.now(),
+            },
+            workspaceScope,
+          ).catch(() => undefined);
+        }
+
         // Follow-ups are derived from the question, the answer, and the data.
         if (hasUploadedData) {
           void refreshSuggestions(
@@ -1428,6 +1616,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             };
           });
         } else {
+          reportDiagnostic(error, "chat", { fileName: session.fileName });
           const message = errorMessage(error);
           const inferredReason =
             getBillingBlockReason(error) ??
@@ -1986,6 +2175,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       newChat,
       selectSession,
       deleteSession,
+      removeSessionTable,
       clearAllLocalData,
       sendMessage,
       stopStreaming,
@@ -2033,6 +2223,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       closeSettings,
       confirmSheetSelection,
       deleteSession,
+      removeSessionTable,
       editFigure,
       exportTrace,
       exportTranscript,

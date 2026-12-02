@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildFormulaWorkbook,
   compareCells,
   computeSelectionSummary,
   formatCellRef,
@@ -187,5 +188,40 @@ describe('profileColumnValues', () => {
     const stats = profileColumnValues('region', rows, 0)
     expect(stats.topValues[0]).toEqual({ value: 'EMEA', count: 2 })
     expect(stats.topValues.length).toBeLessThanOrEqual(8)
+  })
+})
+
+
+describe('buildFormulaWorkbook', () => {
+  it('generates Executive Summary tab and live SUM/AVERAGE Excel formulas', () => {
+    const wb = buildFormulaWorkbook([
+      {
+        name: 'sales_q1',
+        headers: ['order_id', 'sku', 'revenue', 'margin_pct'],
+        rows: [
+          ['1001', 'COF-01', '1200', '35.0%'],
+          ['1002', 'COF-02', '800', '40.0%'],
+          ['1003', 'TEA-01', '500', '45.0%'],
+        ],
+      },
+    ])
+
+    expect(wb.SheetNames).toEqual(['Executive Summary', 'sales_q1'])
+
+    const dataSheet = wb.Sheets['sales_q1']
+    // Data rows sit in 2..4, Total formula is row 5, Average formula is row 6
+    expect(dataSheet['C5']?.f).toBe('SUM(C2:C4)')
+    expect(dataSheet['C6']?.f).toBe('AVERAGE(C2:C4)')
+    // order_id should NOT get a SUM formula
+    expect(dataSheet['A5']?.v).toBe('Total')
+    expect(dataSheet['A5']?.f).toBeUndefined()
+
+    const summary = wb.Sheets['Executive Summary']
+    expect(summary['A2']?.v).toBe('sales_q1')
+    expect(summary['B2']?.f).toBe("COUNTA('sales_q1'!A2:A4)")
+    expect(summary['E2']?.f).toBe("SUM('sales_q1'!C2:C4)")
+    expect(summary['F2']?.f).toBe("AVERAGE('sales_q1'!C2:C4)")
+    expect(summary['G2']?.f).toBe("MIN('sales_q1'!C2:C4)")
+    expect(summary['H2']?.f).toBe("MAX('sales_q1'!C2:C4)")
   })
 })

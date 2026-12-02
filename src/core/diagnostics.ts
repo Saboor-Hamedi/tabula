@@ -1,16 +1,16 @@
 /**
- * Lightweight crash diagnostics.
+ * Lightweight crash & workspace error diagnostics.
  *
- * The app is local-first and has no server, so errors are kept in session
- * storage for the current tab and mirrored to the console with a stable shape.
- * This gives enough context to debug a failure without shipping a third-party
- * monitoring service or collecting user data.
+ * The app is local-first, so errors are kept in session storage for the current
+ * tab, exposed reactively to the workspace header error dropdown, and mirrored
+ * to the console with a stable shape.
  */
 
 import { TELEMETRY_ENDPOINT } from './config'
 import { getTelemetryEnabled } from './storage/settings'
 
 const STORAGE_KEY = 'data-agent:diagnostics'
+const MAX_STORED_EVENTS = 40
 
 const BENIGN_ERROR_PATTERNS = [
   /ResizeObserver loop completed with undelivered notifications/i,
@@ -30,10 +30,30 @@ export function isBenignBrowserError(error: unknown): boolean {
 export interface DiagnosticEvent {
   id: string
   at: string
-  source: 'boundary' | 'promise' | 'window'
+  source: 'boundary' | 'promise' | 'window' | 'workspace' | 'upload' | 'chat'
   message: string
   stack: string | null
   context: Record<string, unknown>
+}
+
+type DiagnosticsListener = () => void
+const listeners = new Set<DiagnosticsListener>()
+
+function notifyListeners(): void {
+  for (const listener of listeners) {
+    try {
+      listener()
+    } catch {
+      // Never let a listener failure cascade.
+    }
+  }
+}
+
+export function subscribeDiagnostics(listener: DiagnosticsListener): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
 }
 
 function readEvents(): DiagnosticEvent[] {
@@ -49,7 +69,7 @@ function readEvents(): DiagnosticEvent[] {
 
 function writeEvents(events: DiagnosticEvent[]): void {
   try {
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(events.slice(-20)))
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(events.slice(-MAX_STORED_EVENTS)))
   } catch {
     // Diagnostics are best-effort.
   }
@@ -68,7 +88,7 @@ export function reportDiagnostic(
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     at: new Date().toISOString(),
     source,
-    message: normalized.message,
+    message: normalized.message || 'Unexpected error',
     stack: normalized.stack ?? null,
     context,
   }
@@ -76,6 +96,7 @@ export function reportDiagnostic(
   const events = readEvents()
   events.push(event)
   writeEvents(events)
+  notifyListeners()
 
   console.error(`[Lumina Tabula:${source}]`, normalized, context)
 
@@ -95,12 +116,19 @@ export function getDiagnostics(): DiagnosticEvent[] {
   return readEvents()
 }
 
+export function removeDiagnostic(id: string): void {
+  const next = readEvents().filter((item) => item.id !== id)
+  writeEvents(next)
+  notifyListeners()
+}
+
 export function clearDiagnostics(): void {
   try {
     sessionStorage.removeItem(STORAGE_KEY)
   } catch {
     // Ignore private-browsing failures.
   }
+  notifyListeners()
 }
 
 /** Installs global handlers once, from the app entry point. */

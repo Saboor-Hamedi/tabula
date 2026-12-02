@@ -136,7 +136,8 @@ export function Inspector({
       </div>
 
       <div
-        className={`inspector-body ${
+        key={panelTab}
+        className={`inspector-body workspace-pane-transition ${
           panelTab === 'file'
             ? 'is-file-tab'
             : panelTab === 'python'

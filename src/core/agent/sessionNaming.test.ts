@@ -1,32 +1,59 @@
 import { describe, expect, it } from 'vitest'
-import { generateSmartSessionTitle, isGenericSessionTitle } from './sessionNaming'
+import {
+  generateSessionTitleFromResponse,
+  generateSmartSessionTitle,
+  isGenericSessionTitle,
+} from './sessionNaming'
 
 describe('sessionNaming', () => {
-  it('turns simple greetings into a generic title that can upgrade later', () => {
-    const title = generateSmartSessionTitle('hello!')
-    expect(title).toBe('New Conversation')
+  it('flags greetings, generic names, and single-word titles for upgrade', () => {
+    const title = generateSmartSessionTitle('Hello')
     expect(isGenericSessionTitle(title)).toBe(true)
+    expect(isGenericSessionTitle('Hello')).toBe(true)
+    expect(isGenericSessionTitle('New Conversation')).toBe(true)
+    expect(isGenericSessionTitle('Sales')).toBe(true)
+    expect(isGenericSessionTitle('orders.xlsx')).toBe(false)
   })
 
-  it('extracts smart titles from business prompts and strips filler', () => {
-    expect(generateSmartSessionTitle('Can you please compare Chronicle coffee sales in Indonesia?')).toBe(
-      'Compare Chronicle Coffee Sales in Indonesia',
+  it('derives a clean 3-to-5-word title from the agent response when user says Hello', () => {
+    const title = generateSessionTitleFromResponse(
+      'Hello! I am Lumina Tabula. I can help you analyze spreadsheet revenue, compare competitor pricing, and discover regional market trends.',
+      'Hello',
     )
-    expect(isGenericSessionTitle('Compare Chronicle Coffee Sales in Indonesia')).toBe(false)
+    const words = title.split(/\s+/).filter(Boolean)
+    expect(words.length).toBeGreaterThanOrEqual(3)
+    expect(words.length).toBeLessThanOrEqual(5)
+    expect(title.toLowerCase()).not.toContain('hello')
+    expect(title.toLowerCase()).not.toContain('new conversation')
+    expect(isGenericSessionTitle(title)).toBe(false)
   })
 
-  it('generates clean titles from pasted website URLs', () => {
-    expect(generateSmartSessionTitle('scrape https://familymart.co.id/menu')).toBe(
-      'Familymart Menu Analysis',
+  it('prefers clean markdown headings from the agent response', () => {
+    const title = generateSessionTitleFromResponse(
+      '## Coffee Shop Margin & Pricing Strategy\nHere is a full breakdown of your Indonesian outlets.',
+      'hi',
     )
-    expect(generateSmartSessionTitle('https://tokpee.co/')).toBe('Tokpee Website Analysis')
+    const words = title.split(/\s+/).filter(Boolean)
+    expect(words.length).toBeGreaterThanOrEqual(3)
+    expect(words.length).toBeLessThanOrEqual(5)
+    expect(title).toBe('Coffee Shop Margin & Pricing')
   })
 
-  it('safely clamps very long prompts on word boundaries', () => {
-    const longPrompt =
-      'Analyze monthly revenue, customer churn, product margin, regional breakdown, and competitor pricing across every Indonesian retail branch for Q1 through Q4'
-    const title = generateSmartSessionTitle(longPrompt)
-    expect(title.length).toBeLessThanOrEqual(44)
-    expect(title.endsWith('…')).toBe(true)
+  it('extracts 3-to-5-word titles from business prompts and strips filler', () => {
+    const title = generateSmartSessionTitle('Can you please compare Chronicle coffee sales in Indonesia?')
+    const words = title.split(/\s+/).filter(Boolean)
+    expect(words.length).toBeGreaterThanOrEqual(3)
+    expect(words.length).toBeLessThanOrEqual(5)
+    expect(isGenericSessionTitle(title)).toBe(false)
+  })
+
+  it('generates clean 3-to-5-word titles from pasted website URLs', () => {
+    const menuTitle = generateSmartSessionTitle('scrape https://familymart.co.id/menu')
+    expect(menuTitle.split(/\s+/).length).toBeGreaterThanOrEqual(3)
+    expect(menuTitle.split(/\s+/).length).toBeLessThanOrEqual(5)
+
+    const rootTitle = generateSmartSessionTitle('https://tokpee.co/')
+    expect(rootTitle.split(/\s+/).length).toBeGreaterThanOrEqual(3)
+    expect(rootTitle.split(/\s+/).length).toBeLessThanOrEqual(5)
   })
 })

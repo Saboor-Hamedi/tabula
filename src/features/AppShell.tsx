@@ -14,6 +14,7 @@ import { DatabaseIcon, SendIcon, SparklesIcon } from './common/Icons'
 import { useKeyboardShortcuts } from './common/useKeyboardShortcuts'
 import { useServiceWorkerUpdate } from './common/useServiceWorkerUpdate'
 import { ConfirmModal } from './common/ConfirmModal'
+import { ErrorBoundary } from './common/ErrorBoundary'
 import { Header } from './header/Header'
 import { ResizeHandle } from './layout/ResizeHandle'
 import { useSessionActions, useSessionState } from './SessionProvider'
@@ -42,7 +43,7 @@ const SpreadsheetModal = lazy(() =>
  */
 
 const SIDEBAR_OVERLAY_QUERY = '(max-width: 800px)'
-const PANEL_OVERLAY_QUERY = '(max-width: 1023px)'
+const PANEL_OVERLAY_QUERY = '(max-width: 1024px)'
 
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(
@@ -62,6 +63,7 @@ function useMediaQuery(query: string): boolean {
 export function AppShell() {
   const { query, path, navigate } = useRouter()
   const {
+    activeSession,
     sidebarOpen,
     panelOpen,
     settingsOpen,
@@ -70,6 +72,7 @@ export function AppShell() {
     clearChatConfirmOpen,
     spreadsheetSource,
   } = useSessionState()
+  const activeFileCount = (activeSession?.tables ?? []).filter((t) => !t.generated).length
   const {
     closePanel,
     openPanel,
@@ -148,11 +151,13 @@ export function AppShell() {
     >
       {!panelOverlay ? (
         <>
-          <Sidebar
-            collapsed={!sidebarInGrid}
-            onToggle={toggleSidebar}
-            onClose={() => setSidebarOpen(false)}
-          />
+          <ErrorBoundary inline panelName="Sessions sidebar">
+            <Sidebar
+              collapsed={!sidebarInGrid}
+              onToggle={toggleSidebar}
+              onClose={() => setSidebarOpen(false)}
+            />
+          </ErrorBoundary>
           {sidebarInGrid ? (
             <ResizeHandle
               side="left"
@@ -167,26 +172,40 @@ export function AppShell() {
       ) : null}
 
       <div className="app-workspace-column">
-        <Header variant="workspace" />
+        {!panelOverlay || mobilePane === 'chat' ? <Header variant="workspace" /> : null}
 
-        <div className={gridClasses}>
+        <div className={gridClasses} key={panelOverlay ? mobilePane : 'desktop'}>
           {panelOverlay && mobilePane === 'sources' ? (
-            <Sidebar
-              onClose={() => setMobilePane('chat')}
-              onSelectSessionComplete={() => setMobilePane('chat')}
-            />
+            <div className="workspace-pane-transition">
+              <ErrorBoundary inline panelName="Sessions sidebar">
+                <Sidebar
+                  onToggle={() => setMobilePane('chat')}
+                  onClose={() => setMobilePane('chat')}
+                  onSelectSessionComplete={() => setMobilePane('chat')}
+                />
+              </ErrorBoundary>
+            </div>
           ) : null}
 
           {!panelOverlay || mobilePane === 'chat' ? (
-            <div className="app-main">
+            <div className={`app-main ${panelOverlay ? 'workspace-pane-transition' : ''}`}>
               <main className="app-content">
-                <Panel />
+                <ErrorBoundary inline panelName="Chat workspace">
+                  <Panel />
+                </ErrorBoundary>
               </main>
             </div>
           ) : null}
 
           {panelOverlay && mobilePane === 'studio' ? (
-            <Inspector onSwitchToChat={() => setMobilePane('chat')} />
+            <div className="workspace-pane-transition">
+              <ErrorBoundary inline panelName="Studio panel">
+                <Inspector
+                  onToggle={() => setMobilePane('chat')}
+                  onSwitchToChat={() => setMobilePane('chat')}
+                />
+              </ErrorBoundary>
+            </div>
           ) : null}
         </div>
       </div>
@@ -203,10 +222,12 @@ export function AppShell() {
               onResize={updatePanelWidth}
             />
           ) : null}
-          <Inspector
-            collapsed={!panelInGrid}
-            onToggle={() => (panelOpen ? closePanel() : openPanel())}
-          />
+          <ErrorBoundary inline panelName="Studio panel">
+            <Inspector
+              collapsed={!panelInGrid}
+              onToggle={() => (panelOpen ? closePanel() : openPanel())}
+            />
+          </ErrorBoundary>
         </>
       ) : null}
 
@@ -221,7 +242,9 @@ export function AppShell() {
               onClick={() => setMobilePane('sources')}
             >
               <DatabaseIcon size={15} />
-              <span>Sources</span>
+              <span>
+                Sources{activeFileCount > 0 ? ` (${activeFileCount})` : ''}
+              </span>
             </button>
             <button
               type="button"
@@ -258,9 +281,11 @@ export function AppShell() {
         </Suspense>
       ) : null}
       {spreadsheetSource ? (
-        <Suspense fallback={null}>
-          <SpreadsheetModal source={spreadsheetSource} onClose={closeSpreadsheet} />
-        </Suspense>
+        <ErrorBoundary inline panelName="Spreadsheet view">
+          <Suspense fallback={null}>
+            <SpreadsheetModal source={spreadsheetSource} onClose={closeSpreadsheet} />
+          </Suspense>
+        </ErrorBoundary>
       ) : null}
       {sheetPicker ? <SheetPicker /> : null}
       <ConfirmModal
