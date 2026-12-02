@@ -1,14 +1,14 @@
-import { memo, useRef, useState } from 'react'
+import { memo, useCallback, useRef, useState } from 'react'
 import type { ChatMessage, ToolTraceEntry } from '../../../core/types'
 import { openPricingModal } from '../../../core/supabase/usage'
 import { formatCompact, formatTime } from '../../../core/utils/format'
-import { ArrowRightIcon, ShareIcon } from '../../common/Icons'
+import { ArrowRightIcon, CheckIcon, CopyIcon, ExternalIcon, GlobeIcon, ShareIcon } from '../../common/Icons'
+import { DropdownMenu, type DropdownMenuItem } from '../../common/DropdownMenu'
 import { GlobalActionsDropdown } from '../../common/GlobalActionsDropdown'
 import { FigureLightbox } from '../../common/FigureLightbox'
 import { useIsAdmin } from '../../auth/useProfile'
 import { Composer, Publish } from '../../posts'
 import { createShareableReport, deriveReportTitle } from '../../../core/share/sharedReports'
-import { ShareReportModal } from '../../share/ShareReportModal'
 import { useSessionActions } from '../../SessionProvider'
 import { copyRichAnswer } from '../lib/copyAnswer'
 import { Renderer } from './Renderer'
@@ -79,9 +79,10 @@ export const Bubble = memo(function Bubble({
   const { editFigure, sendMessage, saveToNotes } = useSessionActions()
   const isAdmin = useIsAdmin()
   const [composing, setComposing] = useState(false)
-  const [sharing, setSharing] = useState(false)
+  const [linkCopied, setLinkCopied] = useState(false)
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
+  const cachedShareRef = useRef<{ content: string; title: string; url: string } | null>(null)
   const content = typeof message.content === 'string' ? message.content : ''
 
   const isUser = message.role === 'user'
@@ -96,28 +97,169 @@ export const Bubble = memo(function Bubble({
     saveToNotes(content)
   }
 
-  const handleShare = async () => {
+  const ensureShareLink = useCallback(async () => {
     const title = deriveReportTitle(content, datasetName)
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      try {
-        const result = await createShareableReport({
-          title,
-          datasetName,
-          content,
-          images: message.images,
-        })
-        await navigator.share({
-          title,
-          text: `${title} — Analyzed with Lumina Tabula`,
-          url: result.url,
-        })
-        return
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return
-      }
+    if (cachedShareRef.current && cachedShareRef.current.content === content) {
+      return cachedShareRef.current
     }
-    setSharing(true)
-  }
+    const result = await createShareableReport({
+      title,
+      datasetName,
+      content,
+      images: message.images,
+    })
+    const entry = { content, title, url: result.url }
+    cachedShareRef.current = entry
+    return entry
+  }, [content, datasetName, message.images])
+
+  const openShareTarget = useCallback(
+    async (
+      buildHref: (title: string, url: string) => string,
+      target: string,
+      features?: string,
+    ) => {
+      const cached =
+        cachedShareRef.current && cachedShareRef.current.content === content
+          ? cachedShareRef.current
+          : null
+      if (cached) {
+        window.open(buildHref(cached.title, cached.url), target, features)
+        return
+      }
+      const win = window.open('about:blank', target, features)
+      try {
+        const created = await ensureShareLink()
+        const href = buildHref(created.title, created.url)
+        if (win && !win.closed) {
+          win.location.href = href
+        } else {
+          window.open(href, target, features)
+        }
+      } catch {
+        if (win && !win.closed) win.close()
+      }
+    },
+    [content, ensureShareLink],
+  )
+
+  const handleCopyShareLink = useCallback(async () => {
+    try {
+      const { url } = await ensureShareLink()
+      await navigator.clipboard.writeText(url)
+      setLinkCopied(true)
+      window.setTimeout(() => setLinkCopied(false), 1800)
+    } catch {
+      // Clipboard unavailable
+    }
+  }, [ensureShareLink])
+
+  const handleNativeShare = useCallback(async () => {
+    if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return
+    try {
+      const { title, url } = await ensureShareLink()
+      await navigator.share({
+        title,
+        text: `${title} — Analyzed with Lumina Tabula`,
+        url,
+      })
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return
+    }
+  }, [ensureShareLink])
+
+  const isMobileDevice =
+    typeof navigator !== 'undefined' &&
+    /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+  const canNativeShare =
+    typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+
+  const shareMenuItems: DropdownMenuItem[] = [
+    {
+      key: 'whatsapp-web',
+      label: 'WhatsApp Web',
+      icon: <GlobeIcon size={12} />,
+      hint: 'Open in browser',
+      onSelect: () => {
+        void openShareTarget(
+          (title, url) =>
+            `https://web.whatsapp.com/send?text=${encodeURIComponent(`${title} — ${url}`)}`,
+          'tabula-whatsapp-web',
+        )
+      },
+    },
+    {
+      key: 'whatsapp-app',
+      label: 'WhatsApp App',
+      icon: <ExternalIcon size={12} />,
+      hint: 'Open desktop app',
+      onSelect: () => {
+        void openShareTarget(
+          (title, url) => `https://wa.me/?text=${encodeURIComponent(`${title} — ${url}`)}`,
+          '_blank',
+          'noopener,noreferrer',
+        )
+      },
+    },
+    {
+      key: 'linkedin',
+      label: 'LinkedIn',
+      icon: <ExternalIcon size={12} />,
+      dividerBefore: true,
+      onSelect: () => {
+        void openShareTarget(
+          (_title, url) =>
+            `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(url)}`,
+          '_blank',
+          'noopener,noreferrer',
+        )
+      },
+    },
+    {
+      key: 'x',
+      label: 'X',
+      icon: <ExternalIcon size={12} />,
+      onSelect: () => {
+        void openShareTarget(
+          (title, url) =>
+            `https://twitter.com/intent/tweet?text=${encodeURIComponent(`${title} — Analyzed with Lumina Tabula`)}&url=${encodeURIComponent(url)}`,
+          '_blank',
+          'noopener,noreferrer',
+        )
+      },
+    },
+    {
+      key: 'email',
+      label: 'Email',
+      icon: <ExternalIcon size={12} />,
+      onSelect: () => {
+        void ensureShareLink().then(({ title, url }) => {
+          window.location.href = `mailto:?subject=${encodeURIComponent(title)}&body=${encodeURIComponent(`${title}\n\n${url}`)}`
+        })
+      },
+    },
+    {
+      key: 'copy-link',
+      label: linkCopied ? 'Link copied' : 'Copy link',
+      icon: linkCopied ? <CheckIcon size={12} /> : <CopyIcon size={12} />,
+      dividerBefore: true,
+      onSelect: () => {
+        void handleCopyShareLink()
+      },
+    },
+    ...(canNativeShare
+      ? [
+          {
+            key: 'system-share',
+            label: 'System share…',
+            icon: <ShareIcon size={12} />,
+            onSelect: () => {
+              void handleNativeShare()
+            },
+          },
+        ]
+      : []),
+  ]
 
   if (isUser) {
     return (
@@ -209,16 +351,40 @@ export const Bubble = memo(function Bubble({
           </div>
           <div className="message-tools-right">
             {content.trim().length > 0 ? (
-              <button
-                type="button"
-                className="message-share-btn"
-                onClick={() => void handleShare()}
-                title="Share report via WhatsApp, social apps, or link"
-                aria-label="Share report"
-              >
-                <ShareIcon size={13} />
-                <span>Share</span>
-              </button>
+              isMobileDevice && canNativeShare ? (
+                <button
+                  type="button"
+                  className="message-share-btn"
+                  onClick={() => void handleNativeShare()}
+                  title="Share report"
+                  aria-label="Share report"
+                >
+                  <ShareIcon size={13} />
+                  <span>Share</span>
+                </button>
+              ) : (
+                <DropdownMenu
+                  align="right"
+                  items={shareMenuItems}
+                  trigger={({ open, toggle }) => (
+                    <button
+                      type="button"
+                      className={`message-share-btn ${open ? 'is-open' : ''}`}
+                      onClick={() => {
+                        if (!open) void ensureShareLink()
+                        toggle()
+                      }}
+                      title="Share via WhatsApp Web, WhatsApp App, or link"
+                      aria-label="Share report"
+                      aria-expanded={open}
+                      aria-haspopup="menu"
+                    >
+                      {linkCopied ? <CheckIcon size={13} /> : <ShareIcon size={13} />}
+                      <span>{linkCopied ? 'Copied' : 'Share'}</span>
+                    </button>
+                  )}
+                />
+              )
             ) : null}
             <GlobalActionsDropdown
               variant="response"
@@ -245,16 +411,6 @@ export const Bubble = memo(function Bubble({
           message={message}
           datasetName={datasetName}
           onClose={() => setComposing(false)}
-        />
-      ) : null}
-
-      {sharing ? (
-        <ShareReportModal
-          open={sharing}
-          content={content}
-          images={message.images}
-          datasetName={datasetName}
-          onClose={() => setSharing(false)}
         />
       ) : null}
     </article>

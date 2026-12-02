@@ -52,10 +52,14 @@ export function SidebarFooter() {
   const displayName = profile?.display_name || email.split('@')[0] || 'User'
   const initial = displayName.trim().charAt(0).toUpperCase() || 'U'
   const avatarUrl = profile?.avatar_url ?? null
+  const tierResolved = Boolean(profile || usage)
   const isPaidTier = Boolean(
     usage?.isAdmin ||
+      profile?.role === 'admin' ||
       usage?.tier === 'pro' ||
-      usage?.tier === 'enterprise',
+      usage?.tier === 'enterprise' ||
+      profile?.tier === 'pro' ||
+      profile?.tier === 'enterprise',
   )
   const tierText = isPaidTier ? 'Premium' : 'Free'
 
@@ -75,9 +79,11 @@ export function SidebarFooter() {
               <span className="account-menu-name">{displayName}</span>
               <span className="account-menu-email">{email}</span>
             </div>
-            <span className={`account-menu-tier-pill ${isPaidTier ? 'is-pro' : 'is-free'}`}>
-              {tierText}
-            </span>
+            {tierResolved ? (
+              <span className={`account-menu-tier-pill ${isPaidTier ? 'is-pro' : 'is-free'}`}>
+                {tierText}
+              </span>
+            ) : null}
           </div>
 
           <UsageQuotaCard />
@@ -159,9 +165,11 @@ export function SidebarFooter() {
               )}
             </span>
             <span className="sidebar-account-name">{email || displayName}</span>
-            <span className={`account-menu-tier-pill ${isPaidTier ? 'is-pro' : 'is-free'}`}>
-              {tierText}
-            </span>
+            {tierResolved ? (
+              <span className={`account-menu-tier-pill ${isPaidTier ? 'is-pro' : 'is-free'}`}>
+                {tierText}
+              </span>
+            ) : null}
           </button>
 
           {isPaidTier ? (

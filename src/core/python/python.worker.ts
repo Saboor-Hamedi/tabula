@@ -63,6 +63,7 @@ worker.onmessage = async (event: MessageEvent<PythonWorkerRequest>) => {
 globals().pop('df', None)
 globals().pop('dfs', None)
 globals().pop('__tabula_last_csv__', None)
+globals().pop('__tabula_exported_df__', None)
 for _vf in list(globals().pop('__tabula_virtual_files__', set())):
     try:
         if os.path.exists(_vf):

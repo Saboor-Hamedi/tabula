@@ -31,7 +31,7 @@ interface StarterItem {
 const STARTER_ICONS = [ActivityIcon, TableIcon, SearchIcon, FileIcon]
 
 export const Welcome = memo(function Welcome() {
-  const { activeSession, sessions, digest, isStreaming } = useSessionState()
+  const { activeSession, digest, isStreaming } = useSessionState()
   const { sendMessage } = useSessionActions()
 
   const summary = useMemo(() => {
@@ -54,12 +54,7 @@ export const Welcome = memo(function Welcome() {
     const measureNames = measures.slice(0, 3).map((c) => `**${humanizeColumn(c.name)}**`)
     const dimNames = dimensions.slice(0, 3).map((c) => `**${humanizeColumn(c.name)}**`)
 
-    let paragraph = `Loaded **${formatCount(totalRows)}** rows across **${displayColumns.length || activeSession.tables?.[0]?.columnCount || 0}** columns`
-    if (sessions.length > 1) {
-      paragraph += ` (${sessions.length} uploaded sources active in workspace).`
-    } else {
-      paragraph += '.'
-    }
+    let paragraph = `Loaded **${formatCount(totalRows)}** rows across **${displayColumns.length || activeSession.tables?.[0]?.columnCount || 0}** columns.`
 
     if (measureNames.length > 0 && dimNames.length > 0) {
       paragraph += ` Key metrics include ${measureNames.join(', ')}, grouped by ${dimNames.join(', ')}.`
@@ -73,10 +68,8 @@ export const Welcome = memo(function Welcome() {
       paragraph += ` Note: **${colsWithBlanks.length}** column${colsWithBlanks.length === 1 ? '' : 's'} contain missing values.`
     }
 
-    // Build data-driven suggestions from the real schema, values, and loaded sources
-    const localPrompts = buildLocalSuggestions(activeSession, digest, {
-      allSessions: sessions,
-    })
+    // Build data-driven suggestions strictly from the active session's schema
+    const localPrompts = buildLocalSuggestions(activeSession, digest)
 
     const m1 = measures[0] ? humanizeColumn(measures[0].name) : null
     const m2 = measures[1] ? humanizeColumn(measures[1].name) : null
@@ -86,9 +79,7 @@ export const Welcome = memo(function Welcome() {
     const starters: StarterItem[] = localPrompts.slice(0, 4).map((prompt, idx) => {
       const Icon = STARTER_ICONS[idx % STARTER_ICONS.length]
       let title = 'Data Insight'
-      if (/combine all|compare.*between/i.test(prompt)) {
-        title = sessions.length > 2 ? `Compare All ${sessions.length} Files` : 'Compare Sources'
-      } else if (/top \d+|rank/i.test(prompt)) {
+      if (/top \d+|rank/i.test(prompt)) {
         title = ent && m1 ? `Top ${ent} by ${m1}` : m1 ? `Top Rankings by ${m1}` : 'Top Performers'
       } else if (/share of|across each/i.test(prompt)) {
         title = d1 && m1 ? `${m1} by ${d1}` : 'Category Breakdown'
@@ -114,7 +105,7 @@ export const Welcome = memo(function Welcome() {
       paragraph,
       starters,
     }
-  }, [activeSession, digest, sessions])
+  }, [activeSession, digest])
 
   if (!activeSession || !summary) {
     const generalStarters: StarterItem[] = [

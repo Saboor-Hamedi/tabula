@@ -1491,6 +1491,23 @@ export function handleApiRequest(request, response, rootDir = process.cwd()) {
     })()
     return true
   }
+  if (pathname === '/api/check-email') {
+    void (async () => {
+      ensureServerEnv(rootDir)
+      const { default: checkEmailHandler } = await import('../api/check-email.mjs')
+      const resCompat = Object.assign(response, {
+        status(code) {
+          response.statusCode = code
+          return resCompat
+        },
+        json(payload) {
+          sendJson(response, response.statusCode || 200, payload, request)
+        },
+      })
+      await checkEmailHandler(request, resCompat)
+    })()
+    return true
+  }
   if (pathname.startsWith('/api/deepseek')) {
     void proxyDeepSeek(request, response, pathname, rootDir)
     return true

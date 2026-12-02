@@ -20,9 +20,16 @@ export interface LuminaDocRecord {
 
 const TABLE = 'lumina_docs'
 
+let cachedDocsMap: Record<string, LuminaDocRecord> = {}
+
+/** Returns the last fetched Lumina docs map synchronously to avoid sidebar layout flash on route change. */
+export function getCachedLuminaDocsMap(): Record<string, LuminaDocRecord> {
+  return cachedDocsMap
+}
+
 /** Fetches published documentation overrides/pages from `public.lumina_docs`. */
 export async function fetchLuminaDocsMap(): Promise<Record<string, LuminaDocRecord>> {
-  if (!supabase) return {}
+  if (!supabase) return cachedDocsMap
   try {
     const { data, error } = await supabase
       .from(TABLE)
@@ -30,16 +37,17 @@ export async function fetchLuminaDocsMap(): Promise<Record<string, LuminaDocReco
       .eq('published', true)
       .order('sort_order', { ascending: true })
 
-    if (error || !Array.isArray(data)) return {}
+    if (error || !Array.isArray(data)) return cachedDocsMap
     const map: Record<string, LuminaDocRecord> = {}
     for (const row of data as LuminaDocRecord[]) {
       if (row.slug) {
         map[row.slug] = row
       }
     }
+    cachedDocsMap = map
     return map
   } catch {
-    return {}
+    return cachedDocsMap
   }
 }
 

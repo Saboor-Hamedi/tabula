@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { User, Session } from '@supabase/supabase-js'
 import { supabase, isSupabaseConfigured } from '../../core/supabase/client'
-import { readCachedSupabaseUser, setAuthState } from '../../core/supabase/session'
+import {
+  readCachedSupabaseUser,
+  readCachedUserProfile,
+  setAuthState,
+} from '../../core/supabase/session'
 import { signOutAccount } from '../../core/supabase/signOut'
 import { clearUsageState, refreshUsage } from '../../core/supabase/usage'
 import type { AppRole, PricingTier, UserProfile } from '../../core/supabase/types'
@@ -18,7 +22,9 @@ import { AuthContext, type AuthState } from './context'
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => readCachedSupabaseUser())
   const [session, setSession] = useState<Session | null>(null)
-  const [profile, setProfile] = useState<UserProfile | null>(null)
+  const [profile, setProfile] = useState<UserProfile | null>(() =>
+    readCachedUserProfile(readCachedSupabaseUser()?.id),
+  )
   const [loading, setLoading] = useState(() => isSupabaseConfigured)
   const [passwordRecovery, setPasswordRecovery] = useState(() => {
     if (typeof window === 'undefined') return false
@@ -56,9 +62,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (session?.user) {
         void refreshUsage()
         void fetchProfile(session.user.id).then((p) => {
-          setProfile(p)
+          if (p) {
+            setProfile(p)
+            setAuthState({ user: session.user, profile: p, loading: false })
+          } else {
+            setAuthState({ user: session.user, loading: false })
+          }
           setLoading(false)
-          setAuthState({ user: session.user, profile: p, loading: false })
         })
       } else {
         clearUsageState()
@@ -79,8 +89,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (session?.user) {
         void refreshUsage()
         void fetchProfile(session.user.id).then((p) => {
-          setProfile(p)
-          setAuthState({ user: session.user, profile: p })
+          if (p) {
+            setProfile(p)
+            setAuthState({ user: session.user, profile: p })
+          }
         })
       } else {
         clearUsageState()
@@ -94,8 +106,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       void supabase?.auth.getSession().then(({ data: { session: activeSession } }) => {
         if (activeSession?.user) {
           void fetchProfile(activeSession.user.id).then((p) => {
-            setProfile(p)
-            setAuthState({ user: activeSession.user, profile: p })
+            if (p) {
+              setProfile(p)
+              setAuthState({ user: activeSession.user, profile: p })
+            }
           })
         }
       })
@@ -157,7 +171,54 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const resetPasswordForEmail = useCallback(async (targetEmail: string) => {
     if (!supabase) return { error: new Error('Supabase is not configured.') }
-    const { error } = await supabase.auth.resetPasswordForEmail(targetEmail, {
+    const cleanEmail = targetEmail.trim().toLowerCase()
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { error: new Error('Please enter a valid email address.') }
+    }
+
+    // Verify whether this email is registered before sending a reset link
+    let registered: boolean | null = null
+    try {
+      const checkRes = await fetch('/api/check-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: cleanEmail }),
+      })
+      const contentType = checkRes.headers.get('content-type') ?? ''
+      if (checkRes.ok && contentType.includes('application/json')) {
+        const body = (await checkRes.json()) as { registered?: boolean | null }
+        if (typeof body?.registered === 'boolean') {
+          registered = body.registered
+        }
+      }
+    } catch {
+      // Fallback below
+    }
+
+    if (registered === null) {
+      try {
+        const { data, error: lookupError } = await supabase
+          .from('profiles')
+          .select('id')
+          .ilike('email', cleanEmail)
+          .limit(1)
+        if (!lookupError && Array.isArray(data) && data.length > 0) {
+          registered = true
+        }
+      } catch {
+        // Ignore lookup error and allow Supabase reset fallback
+      }
+    }
+
+    if (registered === false) {
+      return {
+        error: new Error(
+          'No account is registered with this email address. Please check for typos or create a new account.',
+        ),
+      }
+    }
+
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
       redirectTo: `${window.location.origin}/login?type=recovery`,
     })
     return { error: error ? new Error(error.message) : null }
@@ -206,8 +267,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user, fetchProfile])
 
   const tier: PricingTier = profile?.tier ?? 'free'
-  const isPro = tier === 'pro' || tier === 'enterprise'
   const role: AppRole = profile?.role ?? 'user'
+  const isPro = tier === 'pro' || tier === 'enterprise' || role === 'admin'
   const isVerified = Boolean(user && (!user.email || user.email_confirmed_at))
   const needsVerification = Boolean(user && user.email && !user.email_confirmed_at)
 

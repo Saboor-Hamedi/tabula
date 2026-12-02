@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { supabase } from './client'
+import { readCachedSupabaseUser } from './session'
 import type { PricingTier, SubscriptionStatus } from './types'
 
 export interface UsageStatus {
@@ -37,8 +38,38 @@ export interface BillingUiSnapshot {
 
 type Listener = () => void
 
+const CACHED_USAGE_KEY = 'tabula:cached-usage'
+
+function readCachedUsage(userId: string | null | undefined): UsageStatus | null {
+  if (!userId || typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage?.getItem(CACHED_USAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { userId?: string; usage?: UsageStatus } | null
+    if (parsed && parsed.userId === userId && parsed.usage && typeof parsed.usage.tier === 'string') {
+      return parsed.usage
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return null
+}
+
+function writeCachedUsage(userId: string | null, usage: UsageStatus | null): void {
+  if (typeof window === 'undefined') return
+  try {
+    if (userId && usage && !usage.isGuest) {
+      window.localStorage?.setItem(CACHED_USAGE_KEY, JSON.stringify({ userId, usage }))
+    } else {
+      window.localStorage?.removeItem(CACHED_USAGE_KEY)
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 let snapshot: BillingUiSnapshot = {
-  usage: null,
+  usage: readCachedUsage(readCachedSupabaseUser()?.id),
   loading: false,
   error: null,
   pricingModalOpen: false,
@@ -119,6 +150,7 @@ function buildLocalGuestUsage(): UsageStatus {
 }
 
 export function clearUsageState(): void {
+  writeCachedUsage(null, null)
   emit({
     usage: buildLocalGuestUsage(),
     loading: false,
@@ -192,10 +224,23 @@ async function buildUsageFromSupabaseFallback(
   const isAdmin = !isGuest && profileData?.role === 'admin'
   const isSuspended = !isAdmin && !isGuest && Boolean(profileData?.is_suspended)
   const suspendedReason = isSuspended ? (profileData?.suspended_reason ?? null) : null
-  const tier = (subRes.data?.tier ?? profileData?.tier ?? 'free') as PricingTier
+  const tierRank: Record<PricingTier, number> = { free: 0, pro: 1, enterprise: 2 }
+  const subTier = (
+    subRes.data?.status !== 'canceled' ? subRes.data?.tier : null
+  ) as PricingTier | null
+  const profileTier = (profileData?.tier ?? null) as PricingTier | null
+  const tier: PricingTier =
+    subTier && profileTier
+      ? tierRank[subTier] >= tierRank[profileTier]
+        ? subTier
+        : profileTier
+      : (subTier ?? profileTier ?? (isAdmin ? 'pro' : 'free'))
   const status = isSuspended
     ? 'suspended'
-    : ((subRes.data?.status ?? 'trialing') as SubscriptionStatus | string)
+    : ((subRes.data?.status ??
+        (isAdmin || tier !== 'free' ? 'active' : 'trialing')) as
+        | SubscriptionStatus
+        | string)
   const trialEndsAt = subRes.data?.current_period_end ?? subRes.data?.trial_ends_at ?? null
   const trialMsLeft = trialEndsAt ? Date.parse(trialEndsAt) - Date.now() : null
   const trialDaysRemaining =
@@ -278,11 +323,22 @@ export async function refreshUsage(): Promise<UsageStatus | null> {
 
       let usage: UsageStatus | null = null
       if (apiRes && apiRes.ok) {
-        usage = { ...((await apiRes.json()) as UsageStatus), isGuest }
-        if (isGuest) {
-          usage.monthlyLimit = 20_000
+        const contentType = apiRes.headers.get('content-type') ?? ''
+        if (contentType.includes('application/json')) {
+          try {
+            const parsed = (await apiRes.json()) as Partial<UsageStatus> | null
+            if (parsed && typeof parsed.tier === 'string') {
+              usage = { ...(parsed as UsageStatus), isGuest }
+              if (isGuest) {
+                usage.monthlyLimit = 20_000
+              }
+            }
+          } catch {
+            // Non-JSON response (e.g. SPA HTML rewrite on production); fall back to Supabase.
+          }
         }
-      } else {
+      }
+      if (!usage) {
         usage = await buildUsageFromSupabaseFallback(userId, isGuest)
       }
 
@@ -302,6 +358,7 @@ export async function refreshUsage(): Promise<UsageStatus | null> {
         }
       }
 
+      writeCachedUsage(userId, usage)
       emit({ usage, loading: false, error: null })
       return usage
     } catch {

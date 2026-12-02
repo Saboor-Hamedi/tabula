@@ -65,9 +65,8 @@ function resolveTableTarget(ref: string, context: ToolContext): ResolvedTableTar
   const cleaned = ref.trim()
   if (!cleaned) return null
   const lower = stripQuotes(cleaned).toLowerCase()
-  const sessions = Array.isArray(context.allSessions) ? context.allSessions : []
 
-  // 1. Check schema.table format (e.g. s_123.orders or "s_123"."orders")
+  // 1. Check schema.table format — strictly restricted to the active session schema
   const dotIdx = cleaned.indexOf('.')
   if (dotIdx > 0 && dotIdx < cleaned.length - 1) {
     const rawSchema = stripQuotes(cleaned.slice(0, dotIdx)).toLowerCase()
@@ -76,30 +75,13 @@ function resolveTableTarget(ref: string, context: ToolContext): ResolvedTableTar
       const match = (context.tableNames ?? []).find((t) => t.toLowerCase() === rawTable)
       if (match) return { schemaName: context.schemaName, tableName: match }
     }
-    for (const s of sessions) {
-      if (s.schemaName?.toLowerCase() === rawSchema) {
-        const match = (s.tables ?? []).find((t) => t.name.toLowerCase() === rawTable)
-        if (match) return { schemaName: s.schemaName, tableName: match.name }
-      }
-    }
+    return null
   }
 
-  // 2. Check active session tables
+  // 2. Check active session tables only
   const activeMatch = (context.tableNames ?? []).find((t) => t.toLowerCase() === lower)
   if (activeMatch) {
     return { schemaName: context.schemaName, tableName: activeMatch }
-  }
-
-  // 3. Check other sessions by table name or fileName
-  for (const s of sessions) {
-    const tableMatch = (s.tables ?? []).find((t) => t.name.toLowerCase() === lower)
-    if (tableMatch) {
-      return { schemaName: s.schemaName, tableName: tableMatch.name }
-    }
-    if (s.fileName && s.fileName.toLowerCase() === lower) {
-      const target = s.primaryTable ?? s.tables?.[0]?.name
-      if (target) return { schemaName: s.schemaName, tableName: target }
-    }
   }
 
   return null
@@ -113,15 +95,6 @@ function listAvailableTargets(context: ToolContext): string[] {
     if (!seen.has(key)) {
       seen.add(key)
       out.push(t)
-    }
-  }
-  for (const s of context.allSessions ?? []) {
-    for (const t of s.tables ?? []) {
-      const key = `${s.schemaName}.${t.name}`
-      if (!seen.has(key)) {
-        seen.add(key)
-        out.push(`${s.schemaName}.${t.name} (${s.fileName})`)
-      }
     }
   }
   return out.slice(0, 50)
@@ -254,6 +227,18 @@ async function runSql(
   }
   const sql = stripCodeFences(rawSql)
   const cleanSql = formatSqlForDisplay(sql)
+
+  // Block explicit references to other session schemas (strict session isolation)
+  const schemaRefs = sql.matchAll(/(?:"(s_[a-z0-9_]+)"|\b(s_[a-z0-9_]+))\s*\./gi)
+  for (const match of schemaRefs) {
+    const refSchema = (match[1] ?? match[2] ?? '').toLowerCase()
+    if (refSchema && refSchema !== context.schemaName.toLowerCase()) {
+      return {
+        error: 'Cross-session queries are not allowed. Only tables in the current session can be queried.',
+        availableTables: listAvailableTargets(context),
+      }
+    }
+  }
 
   const purpose = readString(args, 'purpose')
   const cacheKey = `${context.schemaName}:${normalizeSql(sql)}`
@@ -388,11 +373,10 @@ async function runPythonTool(
     targetTable = extraDatasets[0].tableName
   }
 
-  // Always populate `dfs` and virtual files for all uploaded tables so single-file and
-  // multi-file scripts (including `dfs[...]`, `glob.glob`, and `os.listdir`) always work.
+  // Populate `dfs` and virtual files strictly for the active session's tables only
   if (extraDatasets.length === 0) {
     extraDatasets.push(
-      ...buildExtraDatasets(context.allSessions, context.schemaName, context.tableNames),
+      ...buildExtraDatasets(undefined, context.schemaName, context.tableNames),
     )
   }
 

@@ -500,7 +500,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const local = buildLocalSuggestions(session, currentDigest, {
           question,
           answer,
-          allSessions: sessions,
         });
         patchMessage(session.id, messageId, {
           suggestions: local,
@@ -1472,8 +1471,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           model: currentModel,
           session,
           digest: digestBySession[sessionId] ?? null,
-          allSessions: sessions,
-          digestBySession,
           history,
           userText: text,
           hiddenContext: options?.hiddenContext,
@@ -2006,7 +2003,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const session = activeSession;
       const primaryTable = session?.primaryTable ?? session?.tables?.[0]?.name;
       const extraDatasets = buildExtraDatasets(
-        sessions,
+        session ? [session] : [],
         session?.schemaName,
         session?.tables?.map((t) => t.name),
       );

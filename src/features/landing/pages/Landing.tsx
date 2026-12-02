@@ -7,7 +7,7 @@ import { DEMO_SCENARIOS, type DemoScenario } from '../data'
 import { Cta } from '../components/Cta'
 import { Demo } from '../components/Demo'
 import { Footer } from '../components/Footer'
-import { Hero } from '../components/Hero'
+import { Hero } from '../components/hero'
 import { Insights } from '../components/Insights'
 import { ResearchSourcesSection } from '../components/ResearchSourcesSection'
 
@@ -96,6 +96,7 @@ export function Landing() {
       />
 
       <Hero
+        variant="landing"
         isAuthenticated={isSignedInAccount}
         onNavigateToAuth={navigateToWorkspace}
         onNavigateToApp={navigateToWorkspace}

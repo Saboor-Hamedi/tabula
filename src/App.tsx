@@ -86,7 +86,9 @@ function isPublicMarketingOrPostsRoute(path: string): boolean {
     path === ROUTES.posts ||
     path.startsWith('/posts/') ||
     path === ROUTES.insights ||
-    path.startsWith('/insights/')
+    path.startsWith('/insights/') ||
+    path === ROUTES.lumina ||
+    path.startsWith('/lumina/')
   )
 }
 
@@ -132,13 +134,16 @@ export function AppRoutes() {
 
   const workspaceElement = <Workspace />
 
+  const isLuminaRoute = path === ROUTES.lumina || path.startsWith('/lumina/')
+  const routeStageKey = isLuminaRoute ? 'lumina-docs' : isPublicPage ? path : 'app-shell'
+
   return (
     <>
       <UserUrlSync />
       {isPublicPage ? <Header variant="page" /> : null}
       <PublicHeaderProvidedContext.Provider value={isPublicPage}>
-        <ErrorBoundary resetKey={path} panelName="Page content">
-          <div key={isPublicPage ? path : 'app-shell'} className={isPublicPage ? 'public-route-stage' : undefined}>
+        <ErrorBoundary resetKey={isLuminaRoute ? 'lumina' : path} panelName="Page content">
+          <div key={routeStageKey} className={isPublicPage ? 'public-route-stage' : undefined}>
             <Routes>
             <Route path={ROUTES.home} element={<Landing />} />
             <Route path="/landing" element={<Navigate to={ROUTES.home} />} />

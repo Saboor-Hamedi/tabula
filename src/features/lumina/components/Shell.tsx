@@ -2,13 +2,17 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useRouter } from '../../../core/router'
 import { useIsAdmin } from '../../auth/useProfile'
 import { CheckIcon, FileIcon, PlusIcon, SparklesIcon } from '../../common/Icons'
-import { fetchLuminaDocsMap, type LuminaDocRecord } from '../api/docs'
+import { Header } from '../../header/Header'
+import {
+  fetchLuminaDocsMap,
+  getCachedLuminaDocsMap,
+  type LuminaDocRecord,
+} from '../api/docs'
 import type { LuminaPost } from '../api/posts'
 import { formatStarCount, LUMINA_REPO_URL, type LuminaReleaseInfo } from '../api/release'
 import { docSlugToPath } from '../content'
 import { DocModal } from './DocModal'
 import { DonationModal } from './DonationModal'
-import { Header } from './Header'
 import type { DocHeading } from './Markdown'
 import { PostModal } from './PostModal'
 import { Sidebar } from './Sidebar'
@@ -38,7 +42,9 @@ export function Shell({
   const isAdmin = useIsAdmin()
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [donateOpen, setDonateOpen] = useState(false)
-  const [internalDocsMap, setInternalDocsMap] = useState<Record<string, LuminaDocRecord>>({})
+  const [internalDocsMap, setInternalDocsMap] = useState<Record<string, LuminaDocRecord>>(() =>
+    getCachedLuminaDocsMap(),
+  )
   const [fabOpen, setFabOpen] = useState(false)
   const [creatingPost, setCreatingPost] = useState(false)
   const [creatingDoc, setCreatingDoc] = useState(false)
@@ -86,10 +92,7 @@ export function Shell({
 
   return (
     <div className="lumina-docs-root">
-      <Header
-        dbDocsMap={effectiveDocsMap}
-        onToggleMobileNav={() => setMobileNavOpen((prev) => !prev)}
-      />
+      <Header variant="page" />
 
       {mobileNavOpen ? (
         <div

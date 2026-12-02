@@ -62,6 +62,10 @@
       "destination": "/api/share.mjs"
     },
     {
+      "source": "/api/check-email",
+      "destination": "/api/check-email.mjs"
+    },
+    {
       "source": "/posts/:slug",
       "has": [
         {

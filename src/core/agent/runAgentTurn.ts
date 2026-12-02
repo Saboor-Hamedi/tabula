@@ -200,8 +200,6 @@ export async function runAgentTurn({
   model,
   session,
   digest,
-  allSessions,
-  digestBySession,
   history,
   userText,
   hiddenContext,
@@ -223,8 +221,7 @@ export async function runAgentTurn({
     : undefined
 
   const hasAvailableTables =
-    (Array.isArray(session?.tables) && session.tables.length > 0) ||
-    Boolean(allSessions?.some((s) => Array.isArray(s.tables) && s.tables.length > 0))
+    Array.isArray(session?.tables) && session.tables.length > 0
   const canRunDataTools = hasAvailableTables && hasDuckDBHandle()
 
   const tools = createAgentTools({
@@ -235,7 +232,6 @@ export async function runAgentTurn({
     primaryTable: session.primaryTable ?? undefined,
     tableNames: Array.isArray(session?.tables) ? session.tables.map((table) => table.name) : [],
     tables: Array.isArray(session?.tables) ? session.tables : [],
-    allSessions,
     onTrace,
     onPythonResult: (pyResult) => {
       lastPythonResult = pyResult
@@ -254,8 +250,6 @@ export async function runAgentTurn({
       activeSessionId: session.id,
       tables: session.tables,
       digest,
-      allSessions,
-      digestBySession,
     }),
     messages: toModelMessages(history, userText, hiddenContext),
     ...(tools ? { tools, stopWhen: stepCountIs(MAX_AGENT_STEPS) } : {}),

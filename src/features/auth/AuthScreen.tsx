@@ -29,7 +29,7 @@ interface AuthScreenProps {
 
 export function AuthScreen({ initialMode = 'signin' }: AuthScreenProps) {
   const { navigate } = useRouter()
-  const { passwordRecovery, updatePassword, clearPasswordRecovery } = useAuth()
+  const { passwordRecovery, updatePassword, clearPasswordRecovery, resetPasswordForEmail } = useAuth()
 
   const onSuccess = () => navigate(ROUTES.workspace, { replace: true })
   const [mode, setMode] = useState<AuthMode>(() =>
@@ -158,9 +158,7 @@ export function AuthScreen({ initialMode = 'signin' }: AuthScreenProps) {
 
     try {
       if (mode === 'forgot-password') {
-        const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-          redirectTo: `${window.location.origin}/login?type=recovery`,
-        })
+        const { error } = await resetPasswordForEmail(cleanEmail)
         if (error) throw error
         setMessage({
           type: 'success',

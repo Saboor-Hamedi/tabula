@@ -4,7 +4,8 @@
    ========================================================================== */
 
 .lumina-docs-root {
-  min-height: 100vh;
+  width: 100%;
+  min-height: calc(100vh - var(--header-height, 52px));
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
@@ -315,11 +316,13 @@
 
 .lumina-sidebar {
   position: sticky;
-  top: 54px;
-  height: calc(100vh - 54px);
+  top: var(--header-height, 52px);
+  height: calc(100vh - var(--header-height, 52px));
   width: 228px;
-  flex: 0 0 228px;
+  min-width: 228px;
   max-width: 228px;
+  flex: 0 0 228px;
+  box-sizing: border-box;
   overflow-y: auto;
   scrollbar-gutter: stable;
   padding: 24px 12px 16px 0;
@@ -410,10 +413,14 @@
   display: flex;
   align-items: center;
   padding: 5.5px 10px;
-  border-radius: 6px;
+  border-radius: 5px;
   color: var(--text-secondary);
   font-size: 12.5px;
   font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   text-decoration: none;
   position: relative;
   transition: color 140ms ease, background 140ms ease;
@@ -427,7 +434,7 @@
 .lumina-nav-link.is-active {
   color: var(--accent);
   background: color-mix(in srgb, var(--accent) 10%, transparent);
-  font-weight: 650;
+  font-weight: 500;
 }
 
 .lumina-nav-link.is-active::before {
@@ -576,6 +583,12 @@
   .lumina-layout {
     grid-template-columns: 220px minmax(0, 1fr);
     gap: 28px;
+  }
+  .lumina-sidebar {
+    width: 220px;
+    min-width: 220px;
+    max-width: 220px;
+    flex: 0 0 220px;
   }
   .lumina-toc {
     display: none;

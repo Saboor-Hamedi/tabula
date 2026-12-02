@@ -2,7 +2,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useRouter } from '../../../core/router'
 import { useIsAdmin } from '../../auth/useProfile'
 import { PencilIcon, PlusIcon, TrashIcon } from '../../common/Icons'
-import { deleteLuminaDoc, fetchLuminaDocsMap, type LuminaDocRecord } from '../api/docs'
+import {
+  deleteLuminaDoc,
+  fetchLuminaDocsMap,
+  getCachedLuminaDocsMap,
+  type LuminaDocRecord,
+} from '../api/docs'
 import { useLuminaRelease } from '../api/release'
 import { DocModal } from '../components/DocModal'
 import { InstallerGrid } from '../components/Installers'
@@ -19,7 +24,9 @@ export function DocPage() {
   const { path, navigate } = useRouter()
   const isAdmin = useIsAdmin()
   const release = useLuminaRelease()
-  const [dbDocsMap, setDbDocsMap] = useState<Record<string, LuminaDocRecord>>({})
+  const [dbDocsMap, setDbDocsMap] = useState<Record<string, LuminaDocRecord>>(() =>
+    getCachedLuminaDocsMap(),
+  )
   const [loading, setLoading] = useState(true)
   const [editingModalOpen, setEditingModalOpen] = useState(false)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)

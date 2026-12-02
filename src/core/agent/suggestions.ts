@@ -216,39 +216,7 @@ export function buildLocalSuggestions(
 
   const questions: string[] = []
 
-  // 1. Multi-file workspace questions when multiple files are loaded
-  const allLoaded = (options?.allSessions ?? []).filter(
-    (s) => s && Array.isArray(s.tables) && s.tables.length > 0,
-  )
-  const otherSessions = allLoaded.filter((s) => s.id !== session.id)
-  if (otherSessions.length >= 2) {
-    const totalFiles = allLoaded.length
-    if (measure) {
-      questions.push(
-        `Combine all ${totalFiles} uploaded files and compare average ${humanizeColumn(measure.name)} across each group with a chart.`,
-      )
-      questions.push(
-        `Who are the top 10 performers by ${humanizeColumn(measure.name)} across all ${totalFiles} uploaded files?`,
-      )
-    } else {
-      questions.push(
-        `Combine all ${totalFiles} uploaded files into one dataset and compare their key metrics with a chart.`,
-      )
-    }
-  } else if (otherSessions.length === 1) {
-    const other = otherSessions[0]
-    if (measure) {
-      questions.push(
-        `Compare ${humanizeColumn(measure.name)} between ${humanizeColumn(session.fileName)} and ${humanizeColumn(other.fileName)}.`,
-      )
-    } else {
-      questions.push(
-        `Compare ${humanizeColumn(session.fileName)} with ${humanizeColumn(other.fileName)} and highlight key differences.`,
-      )
-    }
-  }
-
-  // 2. Time-series trend question
+  // 1. Time-series trend question
   if (temporal && measure) {
     questions.push(
       `How has ${humanizeColumn(measure.name)} trended over ${humanizeColumn(temporal.name)}?`,

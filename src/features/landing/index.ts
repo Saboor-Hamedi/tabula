@@ -1,6 +1,8 @@
 export { Landing } from './pages/Landing'
 export { FeaturesPage } from './pages/FeaturesPage'
 export { PricingPage } from './pages/PricingPage'
+export { Hero } from './components/hero'
+export type { HeroProps, HeroVariant } from './components/hero'
 export { Nav } from './header/Nav'
 export { Dropdown } from './header/Dropdown'
 export { MENU, FOOTER_COLUMNS } from './header/menu'

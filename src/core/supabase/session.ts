@@ -51,9 +51,45 @@ export function readCachedSupabaseUser(): User | null {
   return null
 }
 
+const CACHED_PROFILE_KEY = 'tabula:cached-profile'
+
+/**
+ * Synchronously reads the last cached UserProfile for `userId` so UI elements
+ * like the Premium/Free badge, avatar, and display name render accurately on
+ * frame 1 without flashing "Free" while the network request resolves.
+ */
+export function readCachedUserProfile(userId: string | null | undefined): UserProfile | null {
+  if (!userId || typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage?.getItem(CACHED_PROFILE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as UserProfile | null
+    if (parsed && typeof parsed.id === 'string' && parsed.id === userId) {
+      return parsed
+    }
+  } catch {
+    // Ignore storage parse or security errors
+  }
+  return null
+}
+
+function writeCachedUserProfile(profile: UserProfile | null): void {
+  if (typeof window === 'undefined') return
+  try {
+    if (profile && typeof profile.id === 'string') {
+      window.localStorage?.setItem(CACHED_PROFILE_KEY, JSON.stringify(profile))
+    } else {
+      window.localStorage?.removeItem(CACHED_PROFILE_KEY)
+    }
+  } catch {
+    // Ignore storage quota / private browsing errors
+  }
+}
+
+const initialCachedUser = readCachedSupabaseUser()
 let snapshot: AuthSnapshot = {
-  user: readCachedSupabaseUser(),
-  profile: null,
+  user: initialCachedUser,
+  profile: readCachedUserProfile(initialCachedUser?.id),
   loading: true,
 }
 const listeners = new Set<Listener>()
@@ -66,6 +102,11 @@ export function getAuthSnapshot(): AuthSnapshot {
 /** Publishes a new session to every subscriber. */
 export function setAuthState(next: Partial<AuthSnapshot>): void {
   snapshot = { ...snapshot, ...next }
+  if ('profile' in next) {
+    writeCachedUserProfile(next.profile ?? null)
+  } else if (next.user === null) {
+    writeCachedUserProfile(null)
+  }
   for (const listener of listeners) {
     listener()
   }

@@ -408,13 +408,24 @@ export function Analyse() {
   const avatarUrl = profile?.avatar_url ?? user?.user_metadata?.avatar_url ?? null
   const initial = displayName.trim().length > 0 ? displayName.trim().slice(0, 1).toUpperCase() : '?'
 
+  const isPaidAccount = Boolean(
+    isAdmin ||
+      usage?.isAdmin ||
+      usage?.tier === 'pro' ||
+      usage?.tier === 'enterprise' ||
+      profile?.tier === 'pro' ||
+      profile?.tier === 'enterprise',
+  )
+
   const planLabel = usage?.trialExpired
     ? 'Trial Ended'
     : quotaExhausted
       ? 'Limit Reached'
-      : usage?.status === 'trialing' && usage?.tier === 'free'
+      : !isPaidAccount && usage?.status === 'trialing' && usage?.tier === 'free'
         ? `Free Trial · ${usage.trialDaysRemaining ?? 0}d left`
-        : (profile?.tier ?? 'Pro').toUpperCase()
+        : isPaidAccount
+          ? 'PREMIUM'
+          : 'FREE'
 
   const activeSection: DashSection =
     !isAdmin && (section === 'members' || section === 'stories' || section === 'lumina')
@@ -477,9 +488,7 @@ export function Analyse() {
                 <div className="dash-sidebar-identity">
                   <span className="dash-sidebar-name">{displayName}</span>
                   <span className="dash-sidebar-role">
-                    {isAdmin || profile?.tier === 'pro' || profile?.tier === 'enterprise'
-                      ? 'Premium'
-                      : 'Free'}
+                    {isPaidAccount ? 'Premium' : 'Free'}
                   </span>
                 </div>
               </div>
@@ -733,9 +742,11 @@ export function Analyse() {
                       value={
                         usage?.trialExpired
                           ? 'Ended'
-                          : usage?.status === 'trialing' && usage?.tier === 'free'
+                          : !isPaidAccount && usage?.status === 'trialing' && usage?.tier === 'free'
                             ? `${usage.trialDaysRemaining ?? 0}d left`
-                            : (profile?.tier ?? 'Free')
+                            : isPaidAccount
+                              ? 'Premium'
+                              : 'Free'
                       }
                       hint="100% private on-device"
                       icon={<GlobeIcon size={13} />}
