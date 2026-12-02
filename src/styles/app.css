@@ -3548,12 +3548,12 @@ button.chip-action:disabled {
   }
 
   .composer {
-    padding: var(--space-2) var(--chat-gutter) calc(var(--space-2) + env(safe-area-inset-bottom));
+    padding: 0;
   }
 
   .composer-field {
-    padding: var(--space-2);
-    border-radius: var(--radius-md);
+    padding: 10px 12px 8px;
+    border-radius: 14px;
   }
 
   .composer-textarea {
@@ -8090,8 +8090,7 @@ button.chip-action:disabled {
 }
 
 /* Mobile & Tablet 3-Segment Bottom Bar (< 1024px) */
-.workspace-mobile-nav,
-.workspace-mobile-title {
+.workspace-mobile-nav {
   display: none;
 }
 
@@ -8110,37 +8109,6 @@ button.chip-action:disabled {
     height: 46px;
     padding: 0 10px;
     border-bottom: 1px solid var(--border);
-  }
-
-  .app-header.is-workspace .app-header-left {
-    flex: 1;
-    min-width: 0;
-    gap: 8px;
-  }
-
-  .workspace-mobile-title {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex: 1;
-    min-width: 0;
-    padding: 0;
-    font-size: 13.5px;
-    font-weight: 600;
-    color: var(--text);
-    text-align: left;
-  }
-
-  .workspace-mobile-title-icon {
-    color: var(--accent);
-    flex-shrink: 0;
-  }
-
-  .workspace-mobile-title-text {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
   }
 
   .app-shell.is-workspace-shell {
@@ -8197,9 +8165,9 @@ button.chip-action:disabled {
     max-width: 88%;
   }
 
-  /* Full-width composer on mobile (reduced side gap by 5px) */
+  /* Full-width composer across all phones & iPads (consistent 6px side inset, zero sudden break at <=720px) */
   .app-shell.is-workspace-shell .chat-dock {
-    padding: 6px 3px 8px !important;
+    padding: 6px 6px 8px !important;
     width: 100%;
     box-sizing: border-box;
   }
@@ -8213,13 +8181,15 @@ button.chip-action:disabled {
   }
 
   .app-shell.is-workspace-shell .chat-panel.is-centered-welcome .chat-dock {
-    padding: 0 3px 4vh !important;
+    padding: 0 6px 4vh !important;
   }
 
   .app-shell.is-workspace-shell .composer,
   .app-shell.is-workspace-shell .composer-inner {
     width: 100%;
     max-width: 100%;
+    padding: 0 !important;
+    margin: 0 !important;
   }
 
   .app-shell.is-workspace-shell .composer-field {

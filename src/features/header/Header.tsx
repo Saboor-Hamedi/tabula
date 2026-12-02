@@ -5,10 +5,9 @@ import { signOutAccount } from '../../core/supabase/signOut'
 import logoUrl from '../../assets/logo.png'
 import { useAuthUser, useProfile, useUserSlug } from '../auth/useProfile'
 import { BackTop } from '../common/BackTop'
-import { SidebarIcon, SparklesIcon, TableIcon } from '../common/Icons'
+import { SidebarIcon } from '../common/Icons'
 import { IconButton } from '../common/IconButton'
 import { useOnline } from '../common/useOnline'
-import { SessionStateContext } from '../session/sessionContext'
 import { Account } from './Account'
 import { Brand } from './Brand'
 import { ErrorBell } from './ErrorBell'
@@ -51,7 +50,6 @@ export function Header({
   onSignUp,
 }: HeaderProps) {
   const parentPublicHeaderProvided = useContext(PublicHeaderProvidedContext)
-  const sessionState = useContext(SessionStateContext)
   const { navigate } = useRouter()
   const user = useAuthUser()
   const profile = useProfile()
@@ -86,29 +84,14 @@ export function Header({
     >
       <div className="app-header-left">
         {isWorkspace ? (
-          <>
-            <Link
-              to={ROUTES.landing}
-              className="workspace-header-logo-link"
-              aria-label="Lumina Tabula"
-              title="Lumina Tabula"
-            >
-              <img src={logoUrl} alt="Lumina Tabula" className="workspace-header-logo" />
-            </Link>
-            <div
-              className="workspace-mobile-title"
-              title={sessionState?.activeSession?.fileName ?? 'Lumina Tabula'}
-            >
-              {(sessionState?.activeSession?.tables ?? []).some((t) => !t.generated) ? (
-                <TableIcon size={13} className="workspace-mobile-title-icon" />
-              ) : (
-                <SparklesIcon size={13} className="workspace-mobile-title-icon" />
-              )}
-              <span className="workspace-mobile-title-text">
-                {sessionState?.activeSession?.fileName ?? 'Lumina Tabula'}
-              </span>
-            </div>
-          </>
+          <Link
+            to={ROUTES.landing}
+            className="workspace-header-logo-link"
+            aria-label="Lumina Tabula"
+            title="Lumina Tabula"
+          >
+            <img src={logoUrl} alt="Lumina Tabula" className="workspace-header-logo" />
+          </Link>
         ) : (
           <Brand compact to={isDashboard ? userPath('/app', userSlug) : ROUTES.landing} />
         )}
@@ -138,17 +121,16 @@ export function Header({
         {isWorkspace ? <ErrorBell /> : null}
         {!isWorkspace ? <HeaderSearch /> : null}
 
-        {!isWorkspace ? (
-          <Account
-            isAuthenticated={isSignedIn}
-            email={user?.email ?? profile?.email ?? null}
-            showWorkspaceLink={!isDashboard}
-            onSignIn={onSignIn ?? (() => navigate(ROUTES.signIn))}
-            onSignUp={onSignUp ?? (() => navigate(ROUTES.signUp))}
-            onSignOut={() => void signOutAccount()}
-            onOpenWorkspace={() => navigate(workspaceTarget)}
-          />
-        ) : null}
+        <Account
+          isAuthenticated={isSignedIn}
+          email={user?.email ?? profile?.email ?? null}
+          showWorkspaceLink={isPage}
+          showDashboardLink={!isDashboard}
+          onSignIn={onSignIn ?? (() => navigate(ROUTES.signIn))}
+          onSignUp={onSignUp ?? (() => navigate(ROUTES.signUp))}
+          onSignOut={() => void signOutAccount()}
+          onOpenWorkspace={() => navigate(workspaceTarget)}
+        />
       </div>
     </header>
     {isPage ? <BackTop /> : null}

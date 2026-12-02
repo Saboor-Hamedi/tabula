@@ -159,9 +159,6 @@ export function Composer({ centered = false }: { centered?: boolean } = {}) {
         {centered ? (
           <div className="composer-gemini-welcome">
             <h1 className="composer-gemini-title">Turn your data into your next growth move.</h1>
-            <p className="composer-gemini-sub">
-              Drop a CSV or Excel file, ask about live market trends, or paste any website URL.
-            </p>
           </div>
         ) : null}
 

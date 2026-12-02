@@ -23,6 +23,7 @@ export interface AccountProps {
   isAdmin?: boolean
   email?: string | null
   showWorkspaceLink?: boolean
+  showDashboardLink?: boolean
   onSignIn?: () => void
   onSignUp?: () => void
   onSignOut?: () => void
@@ -41,6 +42,7 @@ export function Account({
   isAuthenticated = false,
   email = null,
   showWorkspaceLink = true,
+  showDashboardLink = showWorkspaceLink,
   onSignIn,
   onSignUp,
   onSignOut,
@@ -125,12 +127,12 @@ export function Account({
             </div>
             <div className="header-account-menu-id-copy-wrap">
               <span className="header-account-menu-name">
-                {isAuthenticated ? name : 'Welcome to Tabula'}
+                {isAuthenticated ? name : 'Lumina Tabula'}
               </span>
               <span className="header-account-menu-email">
                 {isAuthenticated
                   ? (email ?? 'Signed in')
-                  : 'Local-first SQL & AI workspace'}
+                  : 'AI spreadsheet & business analytics'}
               </span>
             </div>
           </div>
@@ -187,7 +189,7 @@ export function Account({
             </button>
           ) : null}
 
-          {isAuthenticated && showWorkspaceLink ? (
+          {isAuthenticated && showDashboardLink ? (
             <button
               type="button"
               className="header-account-menu-item"
