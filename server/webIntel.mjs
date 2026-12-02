@@ -569,6 +569,28 @@ function parseSimpleCsv(text) {
  * Scrapes a public website URL and returns structured data (title, metadata,
  * HTML tables, JSON-LD product/pricing items, headings, price signals, and text).
  */
+function formatWebsiteError(status, finalUrl) {
+  let host = 'this website'
+  try {
+    host = new URL(finalUrl).hostname.replace(/^www\./i, '') || host
+  } catch {
+    // keep default
+  }
+  if (status === 404 || status === 410) {
+    return `That page could not be found on ${host}. The link may have moved or been removed — try the homepage or a web search instead.`
+  }
+  if (status === 401 || status === 403) {
+    return `${host} requires signing in or does not allow direct page previews. Try searching for public info about it instead.`
+  }
+  if (status === 429) {
+    return `${host} is temporarily busy and limiting requests. Please try again in a moment.`
+  }
+  if (status >= 500) {
+    return `${host} is temporarily unavailable right now. Please try again shortly.`
+  }
+  return `Could not open that page on ${host} right now. Please check the link or try a web search instead.`
+}
+
 export async function scrapeWebsite({ url, focus, maxChars = 7500 }) {
   const startedAt = Date.now()
   const safeMaxChars = Math.max(1200, Math.min(16_000, Number(maxChars) || 7500))
@@ -580,7 +602,7 @@ export async function scrapeWebsite({ url, focus, maxChars = 7500 }) {
       url: res.finalUrl,
       status: res.status,
       elapsedMs,
-      error: `Website returned HTTP ${res.status}. Some websites block automated scraping or require login.`,
+      error: formatWebsiteError(res.status, res.finalUrl),
     }
   }
 

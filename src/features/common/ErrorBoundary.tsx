@@ -8,6 +8,8 @@ interface ErrorBoundaryProps {
   inline?: boolean
   /** Human-friendly area name shown in the header error dropdown and recovery banner. */
   panelName?: string
+  /** Optional key (e.g. current route pathname) that automatically resets error state when changed. */
+  resetKey?: string
 }
 
 interface ErrorBoundaryState {
@@ -26,6 +28,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   static getDerivedStateFromError(error: Error): ErrorBoundaryState {
     return { error }
+  }
+
+  componentDidUpdate(prevProps: ErrorBoundaryProps): void {
+    if (this.state.error && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ error: null })
+    }
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {

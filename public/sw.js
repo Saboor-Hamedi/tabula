@@ -1,6 +1,6 @@
 /* Lumina Tabula service worker: app shell + heavy analysis assets after first use. */
-const CACHE = 'tabula-v4'
-const SHELL = ['/', '/index.html', '/manifest.webmanifest?v=4', '/favicon.png?v=4']
+const CACHE = 'tabula-v6'
+const SHELL = ['/', '/index.html', '/manifest.webmanifest?v=3', '/favicon.png?v=3']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -26,20 +26,21 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return
 
   const url = new URL(request.url)
-  if (url.origin !== self.location.origin && !url.hostname.endsWith('deepseek.com')) {
-    return
-  }
-  if (url.hostname.endsWith('deepseek.com')) return
+  // Never intercept cross-origin requests or API endpoints
+  if (url.origin !== self.location.origin) return
+  if (url.pathname.startsWith('/api/')) return
 
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone()
-          caches.open(CACHE).then((cache) => cache.put('/index.html', copy)).catch(() => undefined)
+          if (response.ok) {
+            const copy = response.clone()
+            caches.open(CACHE).then((cache) => cache.put('/index.html', copy)).catch(() => undefined)
+          }
           return response
         })
-        .catch(() => caches.match('/index.html')),
+        .catch(async () => (await caches.match('/index.html')) || new Response('Offline', { status: 503 })),
     )
     return
   }
@@ -47,13 +48,15 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached
-      return fetch(request).then((response) => {
-        if (response.ok) {
-          const copy = response.clone()
-          caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => undefined)
-        }
-        return response
-      })
+      return fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const copy = response.clone()
+            caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => undefined)
+          }
+          return response
+        })
+        .catch(() => new Response('', { status: 503 }))
     }),
   )
 })

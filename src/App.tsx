@@ -136,8 +136,9 @@ export function AppRoutes() {
       <UserUrlSync />
       {isPublicPage ? <Header variant="page" /> : null}
       <PublicHeaderProvidedContext.Provider value={isPublicPage}>
-        <div key={isPublicPage ? path : 'app-shell'} className={isPublicPage ? 'public-route-stage' : undefined}>
-          <Routes>
+        <ErrorBoundary resetKey={path} panelName="Page content">
+          <div key={isPublicPage ? path : 'app-shell'} className={isPublicPage ? 'public-route-stage' : undefined}>
+            <Routes>
             <Route path={ROUTES.home} element={<Landing />} />
             <Route path="/landing" element={<Navigate to={ROUTES.home} />} />
             <Route path={ROUTES.features} element={<FeaturesPage />} />
@@ -161,8 +162,9 @@ export function AppRoutes() {
             <Route path={ROUTES.verify} element={<VerifyEmailScreen />} />
             <Route path={ROUTES.suspended} element={<SuspendedPage />} />
             <Route path={ROUTES.notFound} element={<Navigate to={ROUTES.home} />} />
-          </Routes>
-        </div>
+            </Routes>
+          </div>
+        </ErrorBoundary>
       </PublicHeaderProvidedContext.Provider>
     </>
   )
