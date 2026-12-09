@@ -34,7 +34,35 @@ export function SharedReportPage() {
       setUnlocked(Boolean(loaded && !loaded.passwordHash))
       setLoading(false)
       if (loaded?.title) {
-        document.title = `${loaded.title} — Lumina Tabula`
+        const fullTitle = `${loaded.title} — Lumina Tabula`
+        document.title = fullTitle
+        const plainExcerpt = loaded.content
+          .replace(/```[\s\S]*?```/g, ' ')
+          .replace(/[#*_>`|[\]()]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 155)
+        const desc =
+          plainExcerpt ||
+          `Interactive data analysis report (${loaded.datasetName ?? 'Lumina Tabula'}).`
+        const publicOrigin = (
+          (import.meta.env?.VITE_PUBLIC_APP_URL as string | undefined)?.trim() ||
+          'https://www.luminatabula.com'
+        ).replace(/\/+$/, '')
+        const canonicalUrl = `${publicOrigin}/share/${id}`
+
+        const setMeta = (selector: string, contentValue: string) => {
+          const el = document.querySelector<HTMLMetaElement>(selector)
+          if (el) el.setAttribute('content', contentValue)
+        }
+        setMeta('meta[name="description"]', desc)
+        setMeta('meta[property="og:title"]', fullTitle)
+        setMeta('meta[property="og:description"]', desc)
+        setMeta('meta[property="og:url"]', canonicalUrl)
+        setMeta('meta[name="twitter:title"]', fullTitle)
+        setMeta('meta[name="twitter:description"]', desc)
+        const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')
+        if (canonical) canonical.setAttribute('href', canonicalUrl)
       }
     })
     return () => {

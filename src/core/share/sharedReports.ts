@@ -207,19 +207,38 @@ export async function createShareableReport(input: {
   saveSharedReportLocally(payload)
 
   // Persist to backend so the clean short URL opens across devices
+  let persisted = false
   if (typeof fetch === 'function') {
     try {
-      await fetch('/api/share', {
+      const response = await fetch('/api/share', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       })
+      if (response.ok) {
+        const body = (await response.json().catch(() => null)) as { persisted?: boolean } | null
+        persisted = Boolean(body?.persisted)
+      }
     } catch {
       // Offline / local fallback still works via localStorage
     }
   }
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.luminatabula.com'
+  const publicOrigin = (
+    (import.meta.env?.VITE_PUBLIC_APP_URL as string | undefined)?.trim() ||
+    'https://www.luminatabula.com'
+  ).replace(/\/+$/, '')
+
+  const isLocalhost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+
+  const origin =
+    typeof window === 'undefined'
+      ? publicOrigin
+      : isLocalhost && persisted
+        ? publicOrigin
+        : window.location.origin
   const url = `${origin}/share/${id}`
 
   return { id, url, hasPassword: Boolean(passwordHash) }
