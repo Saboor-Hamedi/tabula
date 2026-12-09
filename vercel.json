@@ -66,6 +66,10 @@
       "destination": "/api/share-image.mjs"
     },
     {
+      "source": "/api/share-og",
+      "destination": "/api/share-og.mjs"
+    },
+    {
       "source": "/api/check-email",
       "destination": "/api/check-email.mjs"
     },
@@ -75,10 +79,10 @@
         {
           "type": "header",
           "key": "user-agent",
-          "value": "(?i).*(whatsapp|facebookexternalhit|facebot|instagram|twitterbot|linkedinbot|slackbot|discordbot|telegrambot|pinterest|embedly|vkshare|w3c_validator).*"
+          "value": "(?i).*(whatsapp|facebookexternalhit|facebot|instagram|twitterbot|linkedinbot|slackbot|discordbot|telegrambot|pinterest|embedly|vkshare|w3c_validator|applebot|googlebot|bingbot|opengraph|metatags|unfurl|iframely).*"
         }
       ],
-      "destination": "/api/post-og?slug=:slug"
+      "destination": "/api/post-og.mjs?slug=:slug"
     },
     {
       "source": "/share/:id",
@@ -86,10 +90,10 @@
         {
           "type": "header",
           "key": "user-agent",
-          "value": "(?i).*(whatsapp|facebookexternalhit|facebot|instagram|twitterbot|linkedinbot|slackbot|discordbot|telegrambot|pinterest|embedly|vkshare|w3c_validator).*"
+          "value": "(?i).*(whatsapp|facebookexternalhit|facebot|instagram|twitterbot|linkedinbot|slackbot|discordbot|telegrambot|pinterest|embedly|vkshare|w3c_validator|applebot|googlebot|bingbot|opengraph|metatags|unfurl|iframely).*"
         }
       ],
-      "destination": "/api/share-og?id=:id"
+      "destination": "/api/share-og.mjs?id=:id"
     },
     {
       "source": "/(.*)",

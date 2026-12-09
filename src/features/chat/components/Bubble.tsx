@@ -143,16 +143,24 @@ export const Bubble = memo(function Bubble({
     if (cachedShareRef.current && cachedShareRef.current.content === content) {
       return cachedShareRef.current
     }
+    const allImages = Array.from(
+      new Set([
+        ...(Array.isArray(message.images) ? message.images : []),
+        ...(Array.isArray(message.codeSteps)
+          ? message.codeSteps.flatMap((step) => (Array.isArray(step.images) ? step.images : []))
+          : []),
+      ]),
+    )
     const result = await createShareableReport({
       title,
       datasetName,
       content,
-      images: message.images,
+      images: allImages,
     })
     const entry = { content, title, url: result.url }
     cachedShareRef.current = entry
     return entry
-  }, [content, datasetName, message.images])
+  }, [content, datasetName, message.codeSteps, message.images])
 
   const openShareTarget = useCallback(
     async (
