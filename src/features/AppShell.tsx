@@ -72,7 +72,10 @@ export function AppShell() {
     clearChatConfirmOpen,
     spreadsheetSource,
   } = useSessionState()
-  const activeFileCount = (activeSession?.tables ?? []).filter((t) => !t.generated).length
+  const activeUserTables = (activeSession?.tables ?? []).filter((t) => !t.generated)
+  const activeFileCount = activeUserTables.length
+  const activeRowCount = activeUserTables.reduce((sum, t) => sum + (t.rowCount || 0), 0)
+  const activeDatasetName = activeSession?.fileName ?? null
   const {
     closePanel,
     openPanel,
@@ -172,7 +175,11 @@ export function AppShell() {
       ) : null}
 
       <div className="app-workspace-column">
-        {!panelOverlay || mobilePane === 'chat' ? <Header variant="workspace" /> : null}
+        <Header
+          variant="workspace"
+          activeDatasetName={activeDatasetName}
+          activeRowCount={activeRowCount}
+        />
 
         <div className={gridClasses} key={panelOverlay ? mobilePane : 'desktop'}>
           {panelOverlay && mobilePane === 'sources' ? (

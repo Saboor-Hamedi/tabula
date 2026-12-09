@@ -40,9 +40,10 @@ function renderNavIcon(to: string) {
 
 export function Account({
   isAuthenticated = false,
+  isAdmin = false,
   email = null,
   showWorkspaceLink = true,
-  showDashboardLink = showWorkspaceLink,
+  showDashboardLink = isAdmin,
   onSignIn,
   onSignUp,
   onSignOut,
@@ -189,7 +190,7 @@ export function Account({
             </button>
           ) : null}
 
-          {isAuthenticated && showDashboardLink ? (
+          {isAuthenticated && isAdmin && showDashboardLink ? (
             <button
               type="button"
               className="header-account-menu-item"
@@ -201,7 +202,7 @@ export function Account({
             >
               <span className="header-account-item-left">
                 <SettingsIcon size={13} />
-                <span>Dashboard</span>
+                <span>Admin Console</span>
               </span>
             </button>
           ) : null}

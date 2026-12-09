@@ -7952,14 +7952,21 @@ button.chip-action:disabled {
 }
 
 .app-shell.is-workspace-shell .resize-handle {
-  width: 6px;
+  width: 8px;
+  margin-left: -4px;
+  margin-right: -4px;
+  flex-shrink: 0;
+  z-index: 210;
 }
 
 .app-shell.is-workspace-shell .resize-handle::after {
+  width: 2px;
   background: transparent;
 }
 
-.app-shell.is-workspace-shell .resize-handle:hover::after {
+.app-shell.is-workspace-shell .resize-handle:hover::after,
+.app-shell.is-workspace-shell .resize-handle:focus-visible::after {
+  width: 2px;
   background: var(--accent);
 }
 

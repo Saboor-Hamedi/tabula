@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, type KeyboardEvent } from 'react'
+import logoUrl from '../../../assets/logo.png'
 import {
   MAX_PROMPT_WORDS,
   clampPromptInput,
@@ -74,19 +75,27 @@ export function Input({
         disabled ? 'is-disabled' : ''
       } ${hasBlockingError ? 'is-invalid' : ''}`}
     >
-      <textarea
-        ref={textareaRef}
-        className="composer-textarea"
-        value={value}
-        rows={1}
-        placeholder={placeholder}
-        onChange={(event) => handleChange(event.target.value)}
-        onKeyDown={handleKeyDown}
-        readOnly={disabled}
-        aria-disabled={disabled}
-        aria-invalid={hasBlockingError}
-        aria-label="Message the data agent"
-      />
+      <div className="composer-input-row">
+        <img
+          src={logoUrl}
+          alt="Lumina Tabula"
+          className="composer-brand-icon"
+          aria-hidden="true"
+        />
+        <textarea
+          ref={textareaRef}
+          className="composer-textarea"
+          value={value}
+          rows={1}
+          placeholder={placeholder}
+          onChange={(event) => handleChange(event.target.value)}
+          onKeyDown={handleKeyDown}
+          readOnly={disabled}
+          aria-disabled={disabled}
+          aria-invalid={hasBlockingError}
+          aria-label="Message the data agent"
+        />
+      </div>
 
       {hasBlockingError ? (
         <div className="composer-security-alert" role="alert">

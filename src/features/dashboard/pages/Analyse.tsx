@@ -6,12 +6,13 @@ import {
   saveActiveSessionId,
 } from '../../../core/storage/persistence'
 import { formatCount } from '../../../core/utils/format'
-import { isSupabaseConfigured } from '../../../core/supabase/client'
+import { isSupabaseConfigured, supabase } from '../../../core/supabase/client'
 import { deleteMyAccount, updateDisplayName } from '../../../core/supabase/deleteAccount'
 import { openPricingModal, useUsageStatus } from '../../../core/supabase/usage'
 import { useAuthUser, useIsAdmin, useProfile, useUserSlug } from '../../auth/useProfile'
 import { useDisplayName } from '../../auth/display'
 import { Header } from '../../header/Header'
+import { SidebarFooter } from '../../sidebar/SidebarFooter'
 import {
   ActivityIcon,
   AlertIcon,
@@ -141,6 +142,11 @@ export function Analyse() {
   const [nameSaving, setNameSaving] = useState(false)
   const [nameSaved, setNameSaved] = useState(false)
   const [nameError, setNameError] = useState<string | null>(null)
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [passwordSaving, setPasswordSaving] = useState(false)
+  const [passwordSaved, setPasswordSaved] = useState(false)
+  const [passwordError, setPasswordError] = useState<string | null>(null)
   const [theme, setTheme] = useState<'light' | 'dark'>(readInitialTheme)
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true
@@ -381,6 +387,40 @@ export function Analyse() {
     }
   }
 
+  const handleChangePassword = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setPasswordError(null)
+    setPasswordSaved(false)
+    if (!supabase) {
+      setPasswordError('Authentication service is not configured.')
+      return
+    }
+    if (newPassword.length < 8) {
+      setPasswordError('Password must be at least 8 characters.')
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordError('Passwords do not match.')
+      return
+    }
+    setPasswordSaving(true)
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword })
+      if (error) {
+        setPasswordError(error.message)
+      } else {
+        setNewPassword('')
+        setConfirmPassword('')
+        setPasswordSaved(true)
+        setTimeout(() => setPasswordSaved(false), 3000)
+      }
+    } catch (err) {
+      setPasswordError(err instanceof Error ? err.message : 'Could not update password.')
+    } finally {
+      setPasswordSaving(false)
+    }
+  }
+
   const handleDeleteAccount = async () => {
     if (isAdmin) {
       setDeleteError('Administrator accounts cannot be self-deleted.')
@@ -427,16 +467,15 @@ export function Analyse() {
           ? 'PREMIUM'
           : 'FREE'
 
-  const activeSection: DashSection =
-    !isAdmin && (section === 'members' || section === 'stories' || section === 'lumina')
-      ? 'overview'
-      : section
+  const activeSection: DashSection = !isAdmin
+    ? 'account'
+    : section
 
   const navItems: { id: DashSection; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: 'overview', label: 'Overview', icon: <ActivityIcon size={14} /> },
-    { id: 'sources', label: 'Research Sources', icon: <DatabaseIcon size={14} /> },
     ...(isAdmin
       ? [
+          { id: 'overview' as const, label: 'Overview', icon: <ActivityIcon size={14} /> },
+          { id: 'sources' as const, label: 'Research Sources', icon: <DatabaseIcon size={14} /> },
           {
             id: 'members' as const,
             label: 'Members',
@@ -455,7 +494,7 @@ export function Analyse() {
           },
         ]
       : []),
-    { id: 'account', label: 'Account & Security', icon: <SettingsIcon size={14} /> },
+    { id: 'account', label: 'Profile & Security', icon: <SettingsIcon size={14} /> },
   ]
 
   return (
@@ -470,28 +509,16 @@ export function Analyse() {
           />
         ) : null}
 
-        {/* Full-Height Dashboard Sidebar (Parallel with Header, matching Workspace) */}
+        {/* Full-Height Dashboard Sidebar (Unified with Workspace Sidebar & Footer) */}
         <aside
           className={`dash-sidebar ${!sidebarOpen ? 'is-collapsed-rail' : ''}`}
           aria-label="Dashboard navigation"
         >
           <div className="dash-sidebar-top">
             {sidebarOpen ? (
-              <div className="dash-sidebar-profile-main">
-                {avatarUrl ? (
-                  <img className="dash-sidebar-avatar" src={avatarUrl} alt="" />
-                ) : (
-                  <span className="dash-sidebar-avatar is-fallback" aria-hidden="true">
-                    {initial}
-                  </span>
-                )}
-                <div className="dash-sidebar-identity">
-                  <span className="dash-sidebar-name">{displayName}</span>
-                  <span className="dash-sidebar-role">
-                    {isPaidAccount ? 'Premium' : 'Free'}
-                  </span>
-                </div>
-              </div>
+              <span className="dash-sidebar-brand-label">
+                {isAdmin ? 'Admin Console' : 'Lumina Tabula'}
+              </span>
             ) : null}
             <button
               type="button"
@@ -520,40 +547,59 @@ export function Analyse() {
                 ) : null}
               </button>
             ))}
-          </nav>
 
-          <div className="dash-sidebar-footer">
+            {!isAdmin ? (
+              <button
+                type="button"
+                className="dash-nav-item"
+                onClick={() => openPricingModal('upgrade')}
+                title="Billing & Plan"
+              >
+                <span className="dash-nav-icon">
+                  <SparklesIcon size={14} />
+                </span>
+                {sidebarOpen ? <span className="dash-nav-label">Billing &amp; Plan</span> : null}
+              </button>
+            ) : null}
+
+            <div className="dash-nav-divider" />
+
             <button
               type="button"
-              className="dash-btn dash-btn-primary dash-sidebar-cta"
+              className="dash-nav-item"
               onClick={() => {
                 if (typeof window !== 'undefined' && window.innerWidth <= 786) {
                   setSidebarOpen(false)
                 }
                 void handleOpenDataset()
               }}
-              title="Open Workspace"
+              title="Back to Workspace"
             >
-              {sidebarOpen ? <span>Open Workspace</span> : null}
-              <ArrowRightIcon size={13} />
+              <span className="dash-nav-icon">
+                <ArrowRightIcon size={14} />
+              </span>
+              {sidebarOpen ? <span className="dash-nav-label">Back to Workspace</span> : null}
             </button>
 
-            {sidebarOpen ? (
-              <button
-                type="button"
-                className="dash-sidebar-link"
-                onClick={() => {
-                  if (typeof window !== 'undefined' && window.innerWidth <= 786) {
-                    setSidebarOpen(false)
-                  }
-                  navigate(ROUTES.landing)
-                }}
-              >
-                <GlobeIcon size={12} />
-                <span>View Public Site</span>
-              </button>
-            ) : null}
-          </div>
+            <button
+              type="button"
+              className="dash-nav-item"
+              onClick={() => {
+                if (typeof window !== 'undefined' && window.innerWidth <= 786) {
+                  setSidebarOpen(false)
+                }
+                navigate(ROUTES.landing)
+              }}
+              title="Home"
+            >
+              <span className="dash-nav-icon">
+                <GlobeIcon size={14} />
+              </span>
+              {sidebarOpen ? <span className="dash-nav-label">Home</span> : null}
+            </button>
+          </nav>
+
+          <SidebarFooter compact={!sidebarOpen} mode="dashboard" />
         </aside>
 
         {/* Parallel Right Column: Header + Main Content */}
@@ -1136,6 +1182,54 @@ export function Analyse() {
                     </p>
                   ) : null}
                   {nameError ? <p className="dash-field-feedback is-error">{nameError}</p> : null}
+                </form>
+
+                <div className="dash-divider" />
+
+                <form className="dash-form" onSubmit={(e) => void handleChangePassword(e)}>
+                  <label className="dash-field">
+                    <span className="dash-label">Change Password</span>
+                    <input
+                      type="password"
+                      className="dash-input"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="New password (min. 8 characters)"
+                      autoComplete="new-password"
+                      disabled={!isSupabaseConfigured || passwordSaving}
+                    />
+                  </label>
+                  <div className="dash-input-row" style={{ marginTop: 8 }}>
+                    <input
+                      type="password"
+                      className="dash-input"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Confirm new password"
+                      autoComplete="new-password"
+                      disabled={!isSupabaseConfigured || passwordSaving}
+                    />
+                    <button
+                      type="submit"
+                      className="dash-btn dash-btn-primary dash-btn-input"
+                      disabled={
+                        !isSupabaseConfigured ||
+                        passwordSaving ||
+                        newPassword.length < 8 ||
+                        confirmPassword.length === 0
+                      }
+                    >
+                      {passwordSaving ? 'Updating…' : passwordSaved ? 'Updated' : 'Update'}
+                    </button>
+                  </div>
+                  {passwordSaved ? (
+                    <p className="dash-field-feedback is-success">
+                      <CheckIcon size={13} /> Password updated successfully.
+                    </p>
+                  ) : null}
+                  {passwordError ? (
+                    <p className="dash-field-feedback is-error">{passwordError}</p>
+                  ) : null}
                 </form>
 
                 <div className="dash-divider" />

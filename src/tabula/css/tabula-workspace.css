@@ -8,7 +8,7 @@
    ========================================================================== */
 
 .app-shell.is-workspace-shell {
-  background: #EEF1F5;
+  background: var(--bg);
 }
 
 .app-shell.is-workspace-shell.has-full-height-sidebar {
@@ -19,6 +19,44 @@
   overflow: hidden;
 }
 
+/* Zero-gap overlay resize handle so the 46px top header connects flush to both sidebars */
+.app-shell.is-workspace-shell .resize-handle {
+  width: 0;
+  margin: 0;
+  flex: 0 0 0;
+  overflow: visible;
+  z-index: 25;
+  background: transparent;
+}
+
+.app-shell.is-workspace-shell .resize-handle::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  width: 9px;
+  cursor: col-resize;
+}
+
+.app-shell.is-workspace-shell .resize-handle::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 2px;
+  background: transparent;
+  transition: background var(--transition);
+  pointer-events: none;
+}
+
+.app-shell.is-workspace-shell .resize-handle:hover::after,
+.app-shell.is-workspace-shell .resize-handle:focus-visible::after {
+  width: 2px;
+  background: var(--accent);
+}
+
 .app-workspace-column {
   flex: 1;
   min-width: 0;
@@ -26,9 +64,13 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  background: var(--bg);
 }
 
 .app-shell.is-workspace-shell .app-header.is-workspace {
+  position: sticky;
+  top: 0;
+  z-index: 200;
   height: 46px;
   min-height: 46px;
   margin: 0;
@@ -178,6 +220,8 @@
   display: flex !important;
   align-items: center !important;
   justify-content: center !important;
+  background: var(--surface) !important;
+  border-bottom: 1px solid var(--border) !important;
   box-sizing: border-box !important;
 }
 
@@ -349,7 +393,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 8px 6px;
+  gap: 6px;
+  padding: 8px 6px 6px;
+  min-width: 0;
+  flex-shrink: 0;
 }
 
 .app-shell.is-workspace-shell .sidebar-section-label {
@@ -358,17 +405,35 @@
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-muted);
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-shell.is-workspace-shell .sidebar-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .sidebar-add-source-inline-btn {
-  height: 23px;
-  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 24px;
+  padding: 0 8px;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
 }
@@ -407,12 +472,41 @@
 }
 
 .app-shell.is-workspace-shell .sidebar-footer {
-  background: #EEF1F5;
-  border-top: 1px solid #E2E8F0;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.app-shell.is-workspace-shell .sidebar-footer.is-compact-rail {
+  padding: 6px 4px;
+  display: flex;
+  justify-content: center;
+  position: relative;
+}
+
+.app-shell.is-workspace-shell .sidebar-footer.is-compact-rail .sidebar-account-bar {
+  width: 34px;
+  justify-content: center;
+  padding: 0;
+}
+
+.app-shell.is-workspace-shell .sidebar-footer.is-compact-rail .sidebar-account-trigger {
+  justify-content: center;
+  padding: 4px;
+}
+
+.app-shell.is-workspace-shell .sidebar-footer.is-compact-rail .sidebar-account-menu {
+  left: 48px;
+  right: auto;
+  bottom: 8px;
+  width: 244px;
+}
+
+.app-shell.is-workspace-shell .sidebar.is-collapsed-rail {
+  overflow: visible !important;
 }
 
 .app-shell.is-workspace-shell .sidebar-account-name {
-  color: #334155;
+  color: var(--text);
 }
 
 .app-shell.is-workspace-shell .account-menu-tier-pill.is-pro,
@@ -765,4 +859,322 @@
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+}
+
+/* Workspace Header Context Pill & Restrained Pro CTA */
+.workspace-context-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  max-width: min(320px, 42vw);
+  padding: 0 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  min-width: 0;
+  user-select: none;
+}
+
+.workspace-context-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.workspace-context-dot.is-active {
+  background: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent);
+}
+
+.workspace-context-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.workspace-context-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-left: 7px;
+  border-left: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.workspace-context-meta.is-privacy {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.workspace-upgrade-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--transition), border-color var(--transition), transform var(--transition);
+}
+
+.workspace-upgrade-btn:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+  transform: translateY(-0.5px);
+}
+
+@media (max-width: 640px) {
+  .workspace-context-pill {
+    max-width: 150px;
+    padding: 0 8px;
+  }
+
+  .workspace-context-meta {
+    display: none;
+  }
+
+  .workspace-upgrade-btn span {
+    display: none;
+  }
+
+  .workspace-upgrade-btn {
+    padding: 0 8px;
+  }
+}
+
+/* Instant Start Bar on Centered Welcome Composer */
+.composer-starter-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.composer-starter-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.composer-starter-label {
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  margin-right: 4px;
+}
+
+.composer-starter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition), color var(--transition), transform var(--transition);
+}
+
+.composer-starter-pill:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--text);
+  transform: translateY(-1px);
+}
+
+.composer-starter-pill.is-trend {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+  background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface));
+  color: var(--accent);
+}
+
+.composer-starter-pill.is-trend:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent-hover);
+}
+
+.composer-starter-pill:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Integrated Lumina Brand Icon inside Composer Input */
+.composer-input-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+}
+
+.composer-brand-icon {
+  width: 24px;
+  height: 24px;
+  margin-top: 3px;
+  margin-left: 2px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  user-select: none;
+  pointer-events: none;
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.composer-input-row .composer-textarea {
+  flex: 1;
+  min-width: 0;
+  padding-left: 2px;
+}
+
+/* Clean, restrained welcome headline & quiet sidebar empty state */
+.app-shell.is-workspace-shell .composer-gemini-welcome {
+  margin-bottom: 12px;
+}
+
+.app-shell.is-workspace-shell .composer-gemini-title {
+  font-size: clamp(20px, 2vw, 24px) !important;
+  font-weight: 650 !important;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  margin: 0 !important;
+  color: var(--text);
+}
+
+.app-shell.is-workspace-shell .sidebar-empty {
+  padding: 18px 10px;
+  align-items: flex-start;
+  text-align: left;
+}
+
+.app-shell.is-workspace-shell .sidebar-empty span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.app-shell.is-workspace-shell .composer-gemini-sub {
+  margin: 5px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted);
+  font-weight: 450;
+}
+
+/* Editorial Agent Response Typography & Scannable Tables */
+.app-shell.is-workspace-shell .message-assistant .markdown {
+  font-size: 15px;
+  line-height: 1.68;
+  color: var(--text);
+  letter-spacing: -0.004em;
+}
+
+.app-shell.is-workspace-shell .message-assistant .markdown h2 {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.018em;
+  margin-top: 22px;
+  margin-bottom: 8px;
+}
+
+.app-shell.is-workspace-shell .message-assistant .markdown h3 {
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.012em;
+  margin-top: 18px;
+  margin-bottom: 6px;
+}
+
+.app-shell.is-workspace-shell .message-assistant .markdown p {
+  margin-bottom: 12px;
+}
+
+.app-shell.is-workspace-shell .message-assistant .markdown blockquote {
+  border-left: 2.5px solid var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 35%, transparent);
+  border-radius: 0 8px 8px 0;
+  padding: 8px 14px;
+  margin: 12px 0;
+  color: var(--text-secondary);
+}
+
+.app-shell.is-workspace-shell .md-table-wrap {
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: auto;
+  margin: 14px 0;
+}
+
+.app-shell.is-workspace-shell .md-table-wrap table {
+  font-variant-numeric: tabular-nums;
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.app-shell.is-workspace-shell .md-table-wrap th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border);
+}
+
+.app-shell.is-workspace-shell .md-table-wrap tbody tr {
+  transition: background 120ms ease;
+}
+
+.app-shell.is-workspace-shell .md-table-wrap tbody tr:hover {
+  background: var(--surface-hover);
+}
+
+/* Quiet message action bar — calm at rest, crisp on hover */
+.app-shell.is-workspace-shell .message-assistant .message-actions {
+  opacity: 0.62;
+  transition: opacity 150ms ease;
+}
+
+.app-shell.is-workspace-shell .message-assistant:hover .message-actions,
+.app-shell.is-workspace-shell .message-assistant:focus-within .message-actions {
+  opacity: 1;
+}
+
+/* Gentle hover reveal for sidebar header buttons */
+.app-shell.is-workspace-shell .sidebar-head-actions {
+  opacity: 0.78;
+  transition: opacity 150ms ease;
+}
+
+.app-shell.is-workspace-shell .sidebar:hover .sidebar-head-actions,
+.app-shell.is-workspace-shell .sidebar:focus-within .sidebar-head-actions {
+  opacity: 1;
 }

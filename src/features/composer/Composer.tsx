@@ -5,17 +5,25 @@ import {
   findMeasures,
   humanizeColumn,
 } from '../../core/agent/suggestions'
+import {
+  buildSampleDatasetFile,
+  SAMPLE_DATASETS,
+  type SampleDatasetDef,
+} from '../../core/data/sampleDatasets'
 import { openPricingModal, useUsageStatus } from '../../core/supabase/usage'
 import { validateUserPrompt } from '../../core/utils/promptGuard'
 import {
   ActivityIcon,
   DatabaseIcon,
   FileIcon,
+  GlobeIcon,
   LockIcon,
   SearchIcon,
   SparklesIcon,
   TableIcon,
 } from '../common/Icons'
+import { useAuthUser } from '../auth/useProfile'
+import { useDisplayName } from '../auth/display'
 import { useSessionActions, useSessionState } from '../SessionProvider'
 import { Input } from '../chat'
 import { useComposerDraft } from './useComposerDraft'
@@ -27,9 +35,35 @@ import { useComposerDraft } from './useComposerDraft'
  * columns and loaded workspace files, plus a sleek elevated prompt input.
  */
 
+const LIVE_TREND_STARTERS = [
+  {
+    label: 'Live Market Trend Radar',
+    prompt:
+      'Use live web search (mode: "trends" and "news") to find the top 5 fastest-growing consumer & B2B product trends right now, summarize demand drivers and pricing tiers in a structured comparison table, and give 3 concrete business opportunities with cited sources.',
+  },
+  {
+    label: 'Competitor Pricing Scan',
+    prompt:
+      'Use live web search (mode: "web") to benchmark current SaaS and AI analytics pricing tiers across top competitors, build a side-by-side comparison table (plan, price, key features, positioning), and recommend the strongest pricing strategy.',
+  },
+]
+
+function getPersonalGreeting(isSignedIn: boolean, displayName: string): string {
+  if (!isSignedIn) return 'What are we analyzing today?'
+  const raw = displayName.includes('@') ? displayName.split('@')[0] : displayName
+  const first = raw.trim().split(/[\s._-]+/)[0] || ''
+  const firstName = first ? first.charAt(0).toUpperCase() + first.slice(1) : ''
+  const hour = new Date().getHours()
+  const timeWord = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
+  return firstName ? `${timeWord}, ${firstName}` : `${timeWord}`
+}
+
 export function Composer({ centered = false }: { centered?: boolean } = {}) {
   const { activeSession, sessions, digest, isStreaming, upload } = useSessionState()
-  const { sendMessage, stopStreaming } = useSessionActions()
+  const { sendMessage, stopStreaming, uploadFiles } = useSessionActions()
+  const user = useAuthUser()
+  const displayName = useDisplayName()
+  const isSignedIn = Boolean(user && !user.is_anonymous)
   const { usage } = useUsageStatus()
   const [value, setValue] = useComposerDraft()
 
@@ -148,6 +182,16 @@ export function Composer({ centered = false }: { centered?: boolean } = {}) {
     void sendMessage(check.sanitized)
   }
 
+  const handleLoadSample = (id: SampleDatasetDef['id']) => {
+    if (isSuspended) return
+    if (blockedReason) {
+      openPricingModal(blockedReason)
+      return
+    }
+    const sampleFile = buildSampleDatasetFile(id)
+    void uploadFiles([sampleFile])
+  }
+
   const isUploadingFile = upload.phase === 'reading' || upload.phase === 'ingesting'
   const hasAttachedFile = Boolean(
     activeSession && (activeSession.tables ?? []).some((t) => !t.generated),
@@ -158,7 +202,12 @@ export function Composer({ centered = false }: { centered?: boolean } = {}) {
       <div className="composer-inner">
         {centered ? (
           <div className="composer-gemini-welcome">
-            <h1 className="composer-gemini-title">Turn your data into your next growth move.</h1>
+            <h1 className="composer-gemini-title">
+              {getPersonalGreeting(isSignedIn, displayName)}
+            </h1>
+            <p className="composer-gemini-sub">
+              Drop a CSV or Excel workbook, or ask about live market trends.
+            </p>
           </div>
         ) : null}
 
@@ -241,6 +290,43 @@ export function Composer({ centered = false }: { centered?: boolean } = {}) {
                   : 'Ask about your data, compare with live market trends, or drop another file…'
           }
         />
+
+        {centered && !isUploadingFile ? (
+          <div className="composer-starter-strip" aria-label="Quick start options">
+            <div className="composer-starter-group">
+              <span className="composer-starter-label">Try sample data</span>
+              {SAMPLE_DATASETS.map((sample) => (
+                <button
+                  key={sample.id}
+                  type="button"
+                  className="composer-starter-pill"
+                  disabled={disabled || isStreaming}
+                  onClick={() => handleLoadSample(sample.id)}
+                  title={`Load ${sample.fileName} — ${sample.description}`}
+                >
+                  <DatabaseIcon size={12} />
+                  <span>{sample.shortLabel}</span>
+                </button>
+              ))}
+            </div>
+            <div className="composer-starter-group">
+              <span className="composer-starter-label">Live trends</span>
+              {LIVE_TREND_STARTERS.map((starter) => (
+                <button
+                  key={starter.label}
+                  type="button"
+                  className="composer-starter-pill is-trend"
+                  disabled={disabled || isStreaming}
+                  onClick={() => void sendMessage(starter.prompt)}
+                  title={starter.prompt}
+                >
+                  <GlobeIcon size={12} />
+                  <span>{starter.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
     </div>
   )

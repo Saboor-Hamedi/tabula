@@ -172,26 +172,26 @@
 /* Pricing Modal — Matches Front Page 3-Card Editorial Design */
 .pricing-modal-card {
   width: 100%;
-  max-width: 920px;
-  max-height: 92vh;
+  max-width: 860px;
+  max-height: 94vh;
   overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: 18px;
   box-shadow: 0 28px 72px -20px rgba(0, 0, 0, 0.35);
-  padding: 26px 28px 22px;
+  padding: 18px 22px 16px;
   box-sizing: border-box;
   color: var(--text);
   animation: scaleIn 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .pricing-modal-card.is-compact {
-  max-width: 460px;
+  max-width: 440px;
 }
 
 @media (max-width: 640px) {
   .pricing-modal-card {
-    padding: 20px 16px 18px;
+    padding: 16px 14px 14px;
     border-radius: 16px;
   }
 }
@@ -200,26 +200,26 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 16px;
+  gap: 12px;
+  margin-bottom: 10px;
 }
 
 .pricing-modal-kicker {
   display: inline-block;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--accent);
-  margin-bottom: 6px;
+  margin-bottom: 3px;
 }
 
 .pricing-modal-title {
-  margin: 0 0 5px;
-  font-size: clamp(20px, 2.4vw, 26px);
+  margin: 0 0 3px;
+  font-size: clamp(18px, 2vw, 22px);
   font-weight: 800;
-  letter-spacing: -0.028em;
+  letter-spacing: -0.025em;
   line-height: 1.15;
   color: var(--text);
 }
@@ -227,8 +227,8 @@
 .pricing-modal-subtitle {
   margin: 0;
   max-width: 560px;
-  font-size: 13.5px;
-  line-height: 1.5;
+  font-size: 12.5px;
+  line-height: 1.4;
   color: var(--text-secondary);
 }
 
@@ -238,12 +238,12 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 10px 14px;
-  border-radius: 12px;
+  padding: 7px 12px;
+  border-radius: 10px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  margin-bottom: 18px;
-  font-size: 12px;
+  margin-bottom: 12px;
+  font-size: 11.5px;
   color: var(--text-secondary);
 }
 
@@ -254,22 +254,22 @@
 .pricing-editorial-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  gap: 12px;
   align-items: stretch;
 }
 
 @media (max-width: 820px) {
   .pricing-editorial-grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
+    gap: 12px;
   }
 }
 
 .pricing-editorial-card {
   display: flex;
   flex-direction: column;
-  padding: 22px 20px;
-  border-radius: 16px;
+  padding: 15px 16px;
+  border-radius: 14px;
   background: var(--surface-2);
   border: 1px solid var(--border);
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease;
@@ -303,16 +303,16 @@
 }
 
 .pricing-card-name {
-  margin: 0 0 5px;
-  font-size: 18px;
+  margin: 0 0 3px;
+  font-size: 16px;
   font-weight: 800;
   letter-spacing: -0.02em;
 }
 
 .pricing-card-desc {
-  margin: 0 0 14px;
-  font-size: 12.5px;
-  line-height: 1.45;
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.38;
   color: var(--text-secondary);
 }
 
@@ -324,8 +324,8 @@
   display: flex;
   align-items: baseline;
   gap: 5px;
-  padding-bottom: 14px;
-  margin-bottom: 14px;
+  padding-bottom: 10px;
+  margin-bottom: 10px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -334,14 +334,14 @@
 }
 
 .pricing-card-num {
-  font-size: 34px;
+  font-size: 28px;
   font-weight: 800;
   letter-spacing: -0.04em;
   line-height: 1;
 }
 
 .pricing-card-unit {
-  font-size: 12.5px;
+  font-size: 12px;
   color: var(--text-muted);
 }
 
@@ -351,11 +351,11 @@
 
 .pricing-editorial-list {
   list-style: none;
-  margin: 0 0 18px;
+  margin: 0 0 12px;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 5px;
   flex: 1;
 }
 
@@ -363,8 +363,8 @@
   display: flex;
   align-items: flex-start;
   gap: 7px;
-  font-size: 12.5px;
-  line-height: 1.4;
+  font-size: 12px;
+  line-height: 1.35;
   color: var(--text-secondary);
 }
 
@@ -388,9 +388,9 @@
   justify-content: center;
   gap: 7px;
   width: 100%;
-  height: 40px;
+  height: 36px;
   border-radius: var(--radius-full);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 700;
   cursor: pointer;
   border: 1px solid transparent;
@@ -570,8 +570,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-top: 16px;
-  font-size: 11.5px;
+  margin-top: 10px;
+  font-size: 11px;
   color: var(--text-muted);
 }
 

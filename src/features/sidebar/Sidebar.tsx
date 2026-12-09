@@ -1,8 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { ACCEPTED_EXTENSIONS } from '../../core/constants'
 import { detectCrossTableJoins } from '../../core/profiling/detectJoins'
-import { useRouter } from '../../core/router'
-import { ROUTES } from '../../core/router/paths'
 import { openPricingModal, useUsageStatus } from '../../core/supabase/usage'
 import { formatBytes, formatCount } from '../../core/utils/format'
 import { DatabaseIcon, PlusIcon, SidebarIcon, TrashIcon } from '../common/Icons'
@@ -62,9 +60,8 @@ export function Sidebar({
   onSelectSessionComplete,
 }: SidebarProps) {
   const { sessions, activeSession, digest, upload, uploadQueue } = useSessionState()
-  const { selectSession, uploadFiles, newChat, clearAllLocalData } = useSessionActions()
+  const { selectSession, uploadFiles, newChat, clearAllLocalData, openSettings } = useSessionActions()
   const { usage } = useUsageStatus()
-  const { path, navigate } = useRouter()
   const trialExpired = Boolean(usage?.trialExpired)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const listScrollRef = useRef<HTMLDivElement>(null)
@@ -246,6 +243,8 @@ export function Sidebar({
             </div>
           </div>
         </div>
+
+        <SidebarFooter compact onOpenSettings={openSettings} />
       </aside>
     )
   }
@@ -274,29 +273,6 @@ export function Sidebar({
         ) : null}
       </div>
 
-      <div className="sidebar-segmented-nav" role="tablist" aria-label="Workspace navigation">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={!path.startsWith('/lumina')}
-          className={`sidebar-segmented-pill ${!path.startsWith('/lumina') ? 'is-active' : ''}`}
-          onClick={() => navigate(ROUTES.landing)}
-          title="Return to the front page"
-        >
-          <span>Front page</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={path.startsWith('/lumina')}
-          className={`sidebar-segmented-pill ${path.startsWith('/lumina') ? 'is-active' : ''}`}
-          onClick={() => navigate(ROUTES.lumina)}
-          title="Open Lumina documentation"
-        >
-          <span>Lumina</span>
-        </button>
-      </div>
-
       <div className="sidebar-body">
         <div className="sidebar-section-head">
           <span className="sidebar-section-label">
@@ -310,7 +286,7 @@ export function Sidebar({
               onClick={() => newChat()}
               title="Start a new session"
             >
-              <span>Session</span>
+              <span>+ New</span>
             </button>
             <button
               type="button"
@@ -380,8 +356,7 @@ export function Sidebar({
             if (sessions.length === 0 && busyItems.length === 0) {
               return (
                 <div className="sidebar-empty">
-                  <p>No sessions yet</p>
-                  <span>Start chatting or upload a CSV/Excel file to begin.</span>
+                  <span>No sessions yet</span>
                 </div>
               )
             }
@@ -493,7 +468,7 @@ export function Sidebar({
         </div>
       ) : null}
 
-      <SidebarFooter />
+      <SidebarFooter onOpenSettings={openSettings} />
     </aside>
   )
 }

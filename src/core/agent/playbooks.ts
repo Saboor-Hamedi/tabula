@@ -10,7 +10,7 @@ export interface BusinessPlaybook {
   id: string
   title: string
   subtitle: string
-  icon: 'sales' | 'competitor' | 'cashflow' | 'ranking'
+  icon: 'sales' | 'competitor' | 'cashflow' | 'ranking' | 'trends' | 'brief'
   buildPrompt: (context?: { fileName?: string; tableCount?: number }) => string
 }
 
@@ -62,5 +62,29 @@ export const BUSINESS_PLAYBOOKS: BusinessPlaybook[] = [
       `(2) Explain what separates the winners from the laggards (price tier, category, margin, or frequency); ` +
       `(3) Plot a crisp ranked horizontal bar chart of the Top 10; and ` +
       `(4) Give a concrete "Scale / Fix / Cut" action plan.`,
+  },
+  {
+    id: 'market-trend-radar',
+    title: 'Live Market & Trend Radar',
+    subtitle: 'Spot rising demand, viral shifts & market tailwinds for your niche',
+    icon: 'trends',
+    buildPrompt: () =>
+      `Run a Live Market & Trend Radar grounded in this dataset: ` +
+      `(1) Summarize my top categories, products, and price points from the data; ` +
+      `(2) Use live web search (mode: "trends" and "news") to identify the fastest-growing demand trends, buyer pain points, and seasonal shifts in this industry right now; ` +
+      `(3) Map each external trend directly to my existing products/segments in a clean Opportunity Matrix table (Trend · Impact · My Current Exposure · Action); and ` +
+      `(4) Recommend 3 high-ROI product, pricing, or campaign bets for the next 30 days with cited links.`,
+  },
+  {
+    id: 'executive-board-brief',
+    title: 'Executive Board Brief',
+    subtitle: 'One-page CEO summary with KPIs, risks & 30-day priorities',
+    icon: 'brief',
+    buildPrompt: ({ tableCount = 1 } = {}) =>
+      `Create a board-ready Executive Brief from ${tableCount > 1 ? 'all attached files' : 'this dataset'}: ` +
+      `(1) Lead with a 4-KPI headline scorecard (exact totals, averages, period-over-period deltas where available); ` +
+      `(2) Highlight the 3 biggest wins and 3 biggest operational or margin risks backed by exact numbers; ` +
+      `(3) Plot one clean executive summary chart; and ` +
+      `(4) Close with a prioritized 30-day action plan (Owner · Move · Expected Impact).`,
   },
 ]

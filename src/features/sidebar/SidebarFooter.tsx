@@ -5,27 +5,41 @@ import { signOutAccount } from '../../core/supabase/signOut'
 import { openPricingModal, useUsageStatus } from '../../core/supabase/usage'
 import {
   ActivityIcon,
+  ArrowRightIcon,
+  MoonIcon,
   SettingsIcon,
   SparklesIcon,
+  SunIcon,
   UserIcon,
 } from '../common/Icons'
-import { useSessionActions } from '../SessionProvider'
-import { useAuthUser, useProfile, useUserSlug } from '../auth/useProfile'
+import { useTheme } from '../common/useTheme'
+import { useAuthUser, useIsAdmin, useProfile, useUserSlug } from '../auth/useProfile'
 import { UsageQuotaCard } from '../billing/UsageQuotaCard'
 
+export interface SidebarFooterProps {
+  compact?: boolean
+  mode?: 'workspace' | 'dashboard'
+  onOpenSettings?: () => void
+}
+
 /**
- * Sidebar footer.
+ * Shared Sidebar Footer (used in both Workspace and Dashboard).
  *
- * Unified account panel combining avatar, email, Premium/Free plan badge,
- * and the Settings button (for Premium/subscribed users) on one clean surface,
- * paired with a refined upward account dropdown.
+ * ChatGPT-style bottom-left account control: always shows the user's profile,
+ * plan badge, usage quota, theme toggle, billing/upgrade, and role-gated Admin
+ * tools (hidden from regular users so the workspace stays super clean).
  */
-export function SidebarFooter() {
-  const { openSettings } = useSessionActions()
+export function SidebarFooter({
+  compact = false,
+  mode = 'workspace',
+  onOpenSettings,
+}: SidebarFooterProps = {}) {
   const { navigate } = useRouter()
   const user = useAuthUser()
   const profile = useProfile()
+  const isAdmin = useIsAdmin()
   const userSlug = useUserSlug()
+  const { theme, toggleTheme } = useTheme()
   const { usage } = useUsageStatus()
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
@@ -61,10 +75,10 @@ export function SidebarFooter() {
       profile?.tier === 'pro' ||
       profile?.tier === 'enterprise',
   )
-  const tierText = isPaidTier ? 'Premium' : 'Free'
+  const tierText = isAdmin ? 'Admin' : isPaidTier ? 'Pro' : 'Free'
 
   return (
-    <div className="sidebar-footer" ref={menuRef}>
+    <div className={`sidebar-footer ${compact ? 'is-compact-rail' : ''}`} ref={menuRef}>
       {menuOpen && user ? (
         <div className="sidebar-account-menu" role="menu">
           <div className="account-menu-header">
@@ -96,30 +110,74 @@ export function SidebarFooter() {
             role="menuitem"
             onClick={() => {
               setMenuOpen(false)
-              navigate(userPath('/app', userSlug))
+              navigate(`${userPath('/app', userSlug)}?section=account`)
             }}
           >
-            <ActivityIcon size={13} />
-            <span>Dashboard & Usage</span>
+            <UserIcon size={13} />
+            <span>Profile &amp; Security</span>
           </button>
 
-          {isPaidTier ? (
+          {mode === 'dashboard' ? (
             <button
               type="button"
               className="account-menu-item"
               role="menuitem"
               onClick={() => {
                 setMenuOpen(false)
-                openSettings()
+                navigate(userPath('/workspace', userSlug))
               }}
             >
-              <SettingsIcon size={13} />
-              <span>Settings</span>
+              <ArrowRightIcon size={13} />
+              <span>Open Workspace</span>
             </button>
-          ) : (
+          ) : isAdmin ? (
+            <>
+              <button
+                type="button"
+                className="account-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false)
+                  navigate(userPath('/app', userSlug))
+                }}
+              >
+                <ActivityIcon size={13} />
+                <span>Admin Console</span>
+              </button>
+
+              {onOpenSettings ? (
+                <button
+                  type="button"
+                  className="account-menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(false)
+                    onOpenSettings()
+                  }}
+                >
+                  <SettingsIcon size={13} />
+                  <span>Admin Settings</span>
+                </button>
+              ) : null}
+            </>
+          ) : null}
+
+          <button
+            type="button"
+            className="account-menu-item"
+            role="menuitem"
+            onClick={(event) => {
+              toggleTheme(event)
+            }}
+          >
+            {theme === 'dark' ? <SunIcon size={13} /> : <MoonIcon size={13} />}
+            <span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
+          </button>
+
+          {!isAdmin ? (
             <button
               type="button"
-              className="account-menu-item is-upgrade"
+              className={`account-menu-item ${isPaidTier ? '' : 'is-upgrade'}`}
               role="menuitem"
               onClick={() => {
                 setMenuOpen(false)
@@ -127,9 +185,9 @@ export function SidebarFooter() {
               }}
             >
               <SparklesIcon size={13} />
-              <span>Upgrade to Premium</span>
+              <span>{isPaidTier ? 'Manage billing' : 'Upgrade to Pro'}</span>
             </button>
-          )}
+          ) : null}
 
           <div className="account-menu-divider" />
 
@@ -164,25 +222,29 @@ export function SidebarFooter() {
                 initial
               )}
             </span>
-            <span className="sidebar-account-name">{email || displayName}</span>
-            {tierResolved ? (
-              <span className={`account-menu-tier-pill ${isPaidTier ? 'is-pro' : 'is-free'}`}>
-                {tierText}
-              </span>
+            {!compact ? (
+              <>
+                <span className="sidebar-account-name">{displayName}</span>
+                {tierResolved ? (
+                  <span className={`account-menu-tier-pill ${isPaidTier ? 'is-pro' : 'is-free'}`}>
+                    {tierText}
+                  </span>
+                ) : null}
+              </>
             ) : null}
           </button>
 
-          {isPaidTier ? (
+          {!compact && isAdmin && onOpenSettings ? (
             <button
               type="button"
               className="sidebar-settings-inline-btn"
               onClick={(e) => {
                 e.stopPropagation()
                 setMenuOpen(false)
-                openSettings()
+                onOpenSettings()
               }}
-              title="Settings"
-              aria-label="Open settings"
+              title="Admin Settings"
+              aria-label="Open admin settings"
             >
               <SettingsIcon size={14} />
             </button>
@@ -199,8 +261,12 @@ export function SidebarFooter() {
             <span className="sidebar-account-avatar">
               <UserIcon size={12} />
             </span>
-            <span className="sidebar-account-name">Guest</span>
-            <span className="account-menu-tier-pill is-free">Free</span>
+            {!compact ? (
+              <>
+                <span className="sidebar-account-name">Sign in</span>
+                <span className="account-menu-tier-pill is-free">Free</span>
+              </>
+            ) : null}
           </button>
         </div>
       )}

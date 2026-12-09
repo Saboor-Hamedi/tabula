@@ -179,6 +179,8 @@ export const Welcome = memo(function Welcome() {
     if (icon === 'sales') return BarChartIcon
     if (icon === 'competitor') return GlobeIcon
     if (icon === 'cashflow') return ActivityIcon
+    if (icon === 'trends') return SearchIcon
+    if (icon === 'brief') return FileIcon
     return ZapIcon
   }
 

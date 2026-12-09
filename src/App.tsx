@@ -178,18 +178,30 @@ function DashboardBootFallback() {
 }
 
 function DashboardGuard() {
-  const { navigate } = useRouter()
+  const { navigate, query } = useRouter()
   const profile = useProfile()
+  const userSlug = useUserSlug()
   const isSuspended = Boolean(profile?.is_suspended && profile.role !== 'admin')
+  const requestedSection = query.get('section')
+  const isNonAdminDashboardRedirect = Boolean(
+    profile && profile.role !== 'admin' && requestedSection !== 'account',
+  )
 
   useEffect(() => {
     if (isSuspended) {
       navigate(ROUTES.suspended, { replace: true })
+      return
     }
-  }, [isSuspended, navigate])
+    if (isNonAdminDashboardRedirect) {
+      navigate(userSlug ? userPath('/workspace', userSlug) : ROUTES.workspace, { replace: true })
+    }
+  }, [isSuspended, isNonAdminDashboardRedirect, userSlug, navigate])
 
   if (isSuspended) {
     return <SuspendedPage reasonOverride={profile?.suspended_reason} />
+  }
+  if (isNonAdminDashboardRedirect) {
+    return null
   }
   return <Analyse />
 }
