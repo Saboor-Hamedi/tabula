@@ -23,8 +23,9 @@ const SCROLL_BTN_THRESHOLD = 220
 function hasDraggedFiles(event: DragEvent<HTMLDivElement>): boolean {
   const types = event.dataTransfer?.types
   if (!types) return false
-  const list = Array.from(types)
-  return list.includes('Files') || list.includes('application/x-tabula-session-id')
+  // OS file drops are handled globally by AppShell across workspace + both sidebars;
+  // Panel handles internal session-card drags to attach existing sessions.
+  return Array.from(types).includes('application/x-tabula-session-id')
 }
 
 export function Panel() {

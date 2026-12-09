@@ -78,9 +78,9 @@ const searchWebInput = jsonSchema<SearchWebArgs>({
     },
     mode: {
       type: 'string',
-      enum: ['web', 'trends', 'news'],
+      enum: ['web', 'trends', 'news', 'videos'],
       description:
-        'Use "trends" or "news" for latest market trends, viral products, and regional business news; use "web" for general competitor/product/pricing lookup.',
+        'Use "videos" when searching for YouTube or TikTok videos; use "trends" or "news" for latest market trends and regional news; use "web" for general competitor/product/pricing lookup.',
     },
     region: {
       type: 'string',
@@ -172,7 +172,7 @@ export function createAgentTools(context: ToolContext): ToolSet {
     }),
     search_web: tool({
       description:
-        'Search the live web and regional news/trends for competitors, market benchmarks, trending products, pricing, and industry insights. Use when the user asks for trends, competitor research, market growth ideas, or external context.',
+        'Search the live web, regional news/trends, or YouTube & TikTok videos (mode: "videos"). When citing YouTube or TikTok videos in your response, always include each direct watch URL as a Markdown link `[Video Title](https://...)` so the UI renders a rich thumbnail video card automatically.',
       inputSchema: searchWebInput,
       execute: async (args) => executeTool('search_web', args, context),
     }),

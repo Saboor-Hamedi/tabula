@@ -67,7 +67,7 @@
   min-height: 190px;
 }
 
-/* Diagram Canvas / Image Box */
+/* Diagram Canvas / Image Box — crisp clean surface with zero haze over SVG text */
 .mermaid-diagram-canvas,
 .mermaid-image-box {
   width: 100%;
@@ -77,6 +77,7 @@
   justify-content: center;
   align-items: center;
   min-height: 190px;
+  background: var(--surface);
 }
 
 .mermaid-diagram {

@@ -1,3 +1,4 @@
+import { EmptyPlaceholder } from '../common/EmptyPlaceholder'
 import { CodeIcon } from '../common/Icons'
 
 /**
@@ -8,14 +9,10 @@ import { CodeIcon } from '../common/Icons'
  */
 export function PythonPanel() {
   return (
-    <div className="panel-empty">
-      <div className="panel-empty-icon" aria-hidden>
-        <CodeIcon size={22} />
-      </div>
-      <div className="panel-empty-title">No results here</div>
-      <div className="panel-empty-desc">
-        Figures and tables are displayed directly under each code block in the chat response.
-      </div>
-    </div>
+    <EmptyPlaceholder
+      icon={<CodeIcon size={17} />}
+      title="No results yet"
+      description="Charts and tables appear directly inside your chat responses."
+    />
   )
 }

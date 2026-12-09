@@ -44,6 +44,7 @@ export interface HeaderProps {
   onSignUp?: () => void
   activeDatasetName?: string | null
   activeRowCount?: number
+  onOpenCommandPalette?: () => void
 }
 
 export function Header({
@@ -54,6 +55,7 @@ export function Header({
   onSignUp,
   activeDatasetName = null,
   activeRowCount = 0,
+  onOpenCommandPalette,
 }: HeaderProps) {
   const parentPublicHeaderProvided = useContext(PublicHeaderProvidedContext)
   const { navigate } = useRouter()
@@ -166,6 +168,17 @@ export function Header({
         ) : null}
         {isWorkspace ? (
           <>
+            {onOpenCommandPalette ? (
+              <button
+                type="button"
+                className="workspace-cmdk-btn"
+                onClick={onOpenCommandPalette}
+                title="Open command palette (Ctrl+K / ⌘K)"
+                aria-label="Open command palette"
+              >
+                <kbd>⌘K</kbd>
+              </button>
+            ) : null}
             <ErrorBell />
             <IconButton
               label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}

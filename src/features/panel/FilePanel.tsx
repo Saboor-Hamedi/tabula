@@ -2,6 +2,7 @@ import { useMemo, useRef } from 'react'
 import { BUSINESS_PLAYBOOKS, type BusinessPlaybook } from '../../core/agent/playbooks'
 import { ACCEPTED_EXTENSIONS } from '../../core/constants'
 import { formatCount } from '../../core/utils/format'
+import { EmptyPlaceholder } from '../common/EmptyPlaceholder'
 import {
   ActivityIcon,
   BarChartIcon,
@@ -130,12 +131,7 @@ export function FilePanel() {
 
   if (!activeSession || userTables.length === 0) {
     return (
-      <div className="panel-empty">
-        <TableIcon size={22} />
-        <p>No spreadsheet attached</p>
-        <span>
-          Drag and drop a CSV or Excel file into this session to inspect its sheets, columns, and data health here.
-        </span>
+      <>
         <input
           ref={fileInputRef}
           type="file"
@@ -148,16 +144,22 @@ export function FilePanel() {
             if (files.length > 0) void uploadFiles(files)
           }}
         />
-        <button
-          type="button"
-          className="btn btn-small"
-          style={{ marginTop: 10 }}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <UploadIcon size={13} />
-          <span>Attach CSV or Excel</span>
-        </button>
-      </div>
+        <EmptyPlaceholder
+          icon={<TableIcon size={17} />}
+          title="No spreadsheet attached"
+          description="Drop a CSV or Excel file to inspect its sheets and columns."
+          action={
+            <button
+              type="button"
+              className="btn btn-small"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <UploadIcon size={13} />
+              <span>Attach CSV or Excel</span>
+            </button>
+          }
+        />
+      </>
     )
   }
 

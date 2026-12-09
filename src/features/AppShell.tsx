@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type CSSProperties } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import { useRouter } from '../core/router'
 import { refreshUsage } from '../core/supabase/usage'
 import {
@@ -10,9 +10,10 @@ import {
   SIDEBAR_WIDTH,
 } from '../core/storage/uiPrefs'
 import { Panel } from './chat'
-import { DatabaseIcon, SendIcon, SparklesIcon } from './common/Icons'
+import { DatabaseIcon, SendIcon, SparklesIcon, UploadIcon } from './common/Icons'
 import { useKeyboardShortcuts } from './common/useKeyboardShortcuts'
 import { useServiceWorkerUpdate } from './common/useServiceWorkerUpdate'
+import { CommandPalette } from './common/CommandPalette'
 import { ConfirmModal } from './common/ConfirmModal'
 import { ErrorBoundary } from './common/ErrorBoundary'
 import { Header } from './header/Header'
@@ -86,10 +87,70 @@ export function AppShell() {
     cancelClearChat,
     confirmClearChat,
     closeSpreadsheet,
+    uploadFiles,
+    sendMessage,
   } = useSessionActions()
   const sidebarOverlay = useMediaQuery(SIDEBAR_OVERLAY_QUERY)
   const panelOverlay = useMediaQuery(PANEL_OVERLAY_QUERY)
   const [mobilePane, setMobilePane] = useState<'sources' | 'chat' | 'studio'>('chat')
+  const [shellDraggingFiles, setShellDraggingFiles] = useState(false)
+  const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false)
+  const shellDragDepthRef = useRef(0)
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setCmdPaletteOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  const hasOsFiles = (event: DragEvent<HTMLDivElement>): boolean => {
+    const types = event.dataTransfer?.types
+    if (!types) return false
+    const list = Array.from(types)
+    return list.includes('Files') && !list.includes('application/x-tabula-session-id')
+  }
+
+  const handleShellDragEnter = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasOsFiles(event)) return
+    event.preventDefault()
+    shellDragDepthRef.current += 1
+    setShellDraggingFiles(true)
+  }
+
+  const handleShellDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasOsFiles(event)) return
+    event.preventDefault()
+    if (event.dataTransfer) {
+      event.dataTransfer.dropEffect = 'copy'
+    }
+    if (!shellDraggingFiles) setShellDraggingFiles(true)
+  }
+
+  const handleShellDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasOsFiles(event)) return
+    event.preventDefault()
+    shellDragDepthRef.current = Math.max(0, shellDragDepthRef.current - 1)
+    if (shellDragDepthRef.current === 0) {
+      setShellDraggingFiles(false)
+    }
+  }
+
+  const handleShellDrop = (event: DragEvent<HTMLDivElement>) => {
+    if (!hasOsFiles(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    shellDragDepthRef.current = 0
+    setShellDraggingFiles(false)
+    const files = Array.from(event.dataTransfer.files || [])
+    if (files.length > 0) {
+      void uploadFiles(files)
+    }
+  }
 
   // Refresh entitlement immediately after returning from Stripe Checkout
   useEffect(() => {
@@ -149,9 +210,30 @@ export function AppShell() {
 
   return (
     <div
-      className={`app-shell is-workspace-shell ${!panelOverlay ? 'has-full-height-sidebar' : ''}`}
+      className={`app-shell is-workspace-shell ${!panelOverlay ? 'has-full-height-sidebar' : ''} ${shellDraggingFiles ? 'is-file-dragging' : ''}`}
       style={layoutStyle}
+      onDragEnter={handleShellDragEnter}
+      onDragOver={handleShellDragOver}
+      onDragLeave={handleShellDragLeave}
+      onDrop={handleShellDrop}
     >
+      {shellDraggingFiles ? (
+        <div className="workspace-shell-drop-overlay" role="status" aria-live="polite">
+          <div className="chat-drop-card">
+            <div className="chat-drop-icon" aria-hidden="true">
+              <UploadIcon size={24} />
+            </div>
+            <p className="chat-drop-title">
+              {activeDatasetName
+                ? `Drop to attach into "${activeDatasetName}"`
+                : 'Drop your CSV or Excel file anywhere'}
+            </p>
+            <p className="chat-drop-sub">
+              Supports .csv and .xlsx · Analyzed 100% locally in your browser
+            </p>
+          </div>
+        </div>
+      ) : null}
       {!panelOverlay ? (
         <>
           <ErrorBoundary inline panelName="Sessions sidebar">
@@ -179,6 +261,7 @@ export function AppShell() {
           variant="workspace"
           activeDatasetName={activeDatasetName}
           activeRowCount={activeRowCount}
+          onOpenCommandPalette={() => setCmdPaletteOpen(true)}
         />
 
         <div className={gridClasses} key={panelOverlay ? mobilePane : 'desktop'}>
@@ -290,10 +373,18 @@ export function AppShell() {
       {spreadsheetSource ? (
         <ErrorBoundary inline panelName="Spreadsheet view">
           <Suspense fallback={null}>
-            <SpreadsheetModal source={spreadsheetSource} onClose={closeSpreadsheet} />
+            <SpreadsheetModal
+              source={spreadsheetSource}
+              onClose={closeSpreadsheet}
+              onAskAboutSheet={(prompt) => {
+                closeSpreadsheet()
+                void sendMessage(prompt)
+              }}
+            />
           </Suspense>
         </ErrorBoundary>
       ) : null}
+      <CommandPalette open={cmdPaletteOpen} onClose={() => setCmdPaletteOpen(false)} />
       {sheetPicker ? <SheetPicker /> : null}
       <ConfirmModal
         open={clearChatConfirmOpen}

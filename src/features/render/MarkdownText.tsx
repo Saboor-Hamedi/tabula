@@ -5,6 +5,8 @@ import type { Components } from 'react-markdown'
 import { CheckIcon, CopyIcon, DownloadIcon, SheetIcon } from '../common/Icons'
 import { SessionActionsContext } from '../session/sessionContext'
 import { CodeBlock } from './CodeBlock'
+import { VideoCard } from './VideoCard'
+import { parseVideoUrl } from './videoUtils'
 
 /**
  * Markdown renderer for assistant prose.
@@ -137,11 +139,17 @@ function MarkdownTable({ children }: { children: ReactNode }) {
 }
 
 const components: Components = {
-  a: ({ href, children }) => (
-    <a href={href} target="_blank" rel="noreferrer noopener" className="md-nav-link">
-      {children}
-    </a>
-  ),
+  a: ({ href, children }) => {
+    const video = parseVideoUrl(href)
+    if (video) {
+      return <VideoCard video={video}>{children}</VideoCard>
+    }
+    return (
+      <a href={href} target="_blank" rel="noreferrer noopener" className="md-nav-link">
+        {children}
+      </a>
+    )
+  },
   table: ({ children }) => <MarkdownTable>{children}</MarkdownTable>,
   pre: ({ children }) => <>{children}</>,
   code: ({ className, children, ...props }) => {

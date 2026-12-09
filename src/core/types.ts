@@ -251,7 +251,7 @@ export interface RunPythonArgs {
 
 export interface SearchWebArgs {
   query: string
-  mode?: 'web' | 'trends' | 'news'
+  mode?: 'web' | 'trends' | 'news' | 'videos'
   region?: string
   limit?: number
   purpose?: string

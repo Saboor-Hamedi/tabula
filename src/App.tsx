@@ -78,7 +78,7 @@ const PricingModal = lazy(() =>
 /** Seamless React fallback matching index.html's workspace boot skeleton (zero blank screen while lazy chunks load). */
 function WorkspaceBootFallback() {
   return (
-    <div className="boot-sk-shell" style={{ display: 'flex' }} aria-hidden="true">
+    <div className="boot-sk-shell is-ws-sk" style={{ display: 'flex' }} aria-hidden="true">
       <aside className="boot-sk-sidebar">
         <div className="boot-sk-sidebar-top">
           <div className="boot-sk-bar" style={{ width: 28, height: 28 }} />
@@ -122,6 +122,11 @@ function WorkspaceBootFallback() {
             </div>
           </aside>
         </div>
+        <div className="boot-sk-ws-bottom-tabs">
+          <div className="boot-sk-bar" style={{ width: 72, height: 28, borderRadius: 999 }} />
+          <div className="boot-sk-bar is-strong" style={{ width: 72, height: 28, borderRadius: 999 }} />
+          <div className="boot-sk-bar" style={{ width: 72, height: 28, borderRadius: 999 }} />
+        </div>
       </div>
     </div>
   )
@@ -129,7 +134,7 @@ function WorkspaceBootFallback() {
 
 function DashboardBootFallback() {
   return (
-    <div className="boot-sk-shell" style={{ display: 'flex' }} aria-hidden="true">
+    <div className="boot-sk-shell is-dash-sk" style={{ display: 'flex' }} aria-hidden="true">
       <aside className="boot-sk-sidebar">
         <div className="boot-sk-sidebar-top">
           <div className="boot-sk-bar" style={{ width: 28, height: 28 }} />

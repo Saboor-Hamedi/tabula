@@ -9,6 +9,27 @@
 
 .app-shell.is-workspace-shell {
   background: var(--bg);
+  position: relative;
+}
+
+.workspace-shell-drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--bg) 76%, transparent);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.workspace-shell-drop-overlay .chat-drop-card {
+  border: 2px dashed var(--accent);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
 }
 
 .app-shell.is-workspace-shell.has-full-height-sidebar {
@@ -1177,4 +1198,536 @@
 .app-shell.is-workspace-shell .sidebar:hover .sidebar-head-actions,
 .app-shell.is-workspace-shell .sidebar:focus-within .sidebar-head-actions {
   opacity: 1;
+}
+
+/* Unified Centered EmptyPlaceholder for Left Sidebar & Right Inspector */
+.empty-placeholder {
+  flex: 1;
+  height: 100%;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 24px 18px;
+  gap: 7px;
+  box-sizing: border-box;
+}
+
+.empty-placeholder-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+}
+
+.empty-placeholder-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.empty-placeholder-desc {
+  margin: 0;
+  max-width: 210px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.empty-placeholder-action {
+  margin-top: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-shell.is-workspace-shell .inspector-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.app-shell.is-workspace-shell .sticky-board-root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-shell.is-workspace-shell .sticky-board-canvas.is-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Rich YouTube & TikTok Video Preview Cards in Agent Responses */
+.video-embed-card {
+  display: block;
+  margin: 10px 0;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+  max-width: 560px;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.video-embed-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+
+.video-embed-row {
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+}
+
+.video-embed-thumb-btn {
+  position: relative;
+  flex: 0 0 184px;
+  width: 184px;
+  min-height: 110px;
+  padding: 0;
+  border: none;
+  background: #111214;
+  cursor: pointer;
+  overflow: hidden;
+  display: block;
+}
+
+.video-embed-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  transition: transform 220ms ease;
+}
+
+.video-embed-thumb-btn:hover .video-embed-thumb-img {
+  transform: scale(1.04);
+}
+
+.video-embed-thumb-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #16181c 0%, #252830 100%);
+  color: #ffffff;
+}
+
+.video-embed-thumb-fallback.is-tiktok {
+  background: linear-gradient(135deg, #0f172a 0%, #115e59 55%, #be123c 100%);
+}
+
+.video-embed-thumb-fallback.is-youtube {
+  background: linear-gradient(135deg, #1c1917 0%, #991b1b 100%);
+}
+
+.video-embed-fallback-brand {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.video-embed-play-badge {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 38px;
+  height: 38px;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(6px);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  transition: transform 160ms ease, background 160ms ease;
+}
+
+.video-embed-thumb-btn:hover .video-embed-play-badge {
+  transform: translate(-50%, -50%) scale(1.08);
+  background: var(--accent);
+}
+
+.video-embed-meta {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.video-embed-badges {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.video-platform-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.video-platform-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--accent);
+}
+
+.video-platform-pill.is-youtube .video-platform-dot {
+  background: #ef4444;
+}
+
+.video-platform-pill.is-tiktok .video-platform-dot {
+  background: #14b8a6;
+}
+
+.video-embed-author {
+  font-size: 11px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-embed-title {
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  color: var(--text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.video-embed-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.video-embed-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none !important;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.video-embed-action-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.video-embed-action-btn.is-primary {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 30%, var(--border));
+  color: var(--accent);
+}
+
+.video-embed-action-btn.is-primary:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.video-embed-player-wrap {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #000000;
+}
+
+.video-embed-iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+@media (max-width: 540px) {
+  .video-embed-row {
+    flex-direction: column;
+  }
+
+  .video-embed-thumb-btn {
+    flex: none;
+    width: 100%;
+    height: 170px;
+  }
+}
+
+/* Mobile & Small Screen Workspace Polish (<= 768px):
+   Hide starter pills and dock the composer cleanly at the bottom like ChatGPT mobile */
+@media (max-width: 768px) {
+  .app-shell.is-workspace-shell .composer-starter-strip {
+    display: none !important;
+  }
+
+  .app-shell.is-workspace-shell .chat-panel.is-centered-welcome .chat-dock {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 0 8px 10px !important;
+  }
+
+  .app-shell.is-workspace-shell .chat-panel.is-centered-welcome .chat-dock .chat-column,
+  .app-shell.is-workspace-shell .composer.is-centered,
+  .app-shell.is-workspace-shell .composer.is-centered .composer-inner {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+  }
+
+  .app-shell.is-workspace-shell .composer.is-centered .composer-gemini-welcome {
+    margin: auto 0 !important;
+    padding: 0 12px;
+    text-align: center;
+  }
+
+  .app-shell.is-workspace-shell .composer-field {
+    border-radius: 16px;
+    padding: 10px 12px 8px;
+  }
+}
+
+/* Command Palette (Ctrl+K / ⌘K) & Subtle Header Trigger */
+.workspace-cmdk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: border-color var(--transition), color var(--transition), background var(--transition);
+}
+
+.workspace-cmdk-btn kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.workspace-cmdk-btn:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+@media (max-width: 640px) {
+  .workspace-cmdk-btn {
+    display: none;
+  }
+}
+
+.cmd-palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(10, 14, 20, 0.42);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: min(14vh, 110px) 16px 24px;
+  animation: fade-in 120ms ease;
+}
+
+.cmd-palette-card {
+  width: 100%;
+  max-width: 560px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.cmd-palette-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.cmd-palette-input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  outline: none;
+}
+
+.cmd-palette-input::placeholder {
+  color: var(--text-muted);
+}
+
+.cmd-palette-kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.cmd-palette-list {
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.cmd-palette-empty {
+  padding: 28px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.cmd-palette-group {
+  margin-bottom: 6px;
+}
+
+.cmd-palette-group-label {
+  padding: 6px 10px 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.cmd-palette-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 100ms ease, color 100ms ease;
+}
+
+.cmd-palette-item.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.cmd-palette-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.cmd-palette-item.is-active .cmd-palette-item-icon {
+  color: var(--accent);
+}
+
+.cmd-palette-item-label {
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmd-palette-item-hint {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 200px;
+}
+
+/* Ask Tabula button inside SpreadsheetModal */
+.sheet-action-btn.is-ask {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+  color: var(--accent);
+}
+
+.sheet-action-btn.is-ask:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+
+/* Gentle fade-up entrance on chat messages */
+@media (prefers-reduced-motion: no-preference) {
+  .app-shell.is-workspace-shell .message {
+    animation: wsMsgEnter 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@keyframes wsMsgEnter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }

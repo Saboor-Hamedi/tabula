@@ -3,6 +3,7 @@ import {
   ArrowRightIcon,
   ChevronDownIcon,
 } from '../../../common/Icons'
+import { HeroWorkbenchPreview } from './HeroWorkbenchPreview'
 import type { HeroSceneVariant } from './three/buildWorkstationScene'
 import './hero.css'
 
@@ -241,9 +242,15 @@ export function Hero({
         </div>
 
         <div className="unified-hero-visual hero-anim hero-anim-2">
-          <Suspense fallback={<div className="hero-3d-skeleton" aria-hidden="true" />}>
-            <Hero3DCanvas variant={variant} />
-          </Suspense>
+          {variant === 'landing' ? (
+            <HeroWorkbenchPreview
+              onLaunchWorkspace={() => (onNavigateToApp ? onNavigateToApp() : handlePrimaryAction())}
+            />
+          ) : (
+            <Suspense fallback={<div className="hero-3d-skeleton" aria-hidden="true" />}>
+              <Hero3DCanvas variant={variant} />
+            </Suspense>
+          )}
         </div>
       </div>
 

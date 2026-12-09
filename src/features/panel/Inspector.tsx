@@ -2,6 +2,7 @@ import { getWorkspaceScope, stickyNotesStorageKey } from '../../core/storage/sco
 import { formatCount } from '../../core/utils/format'
 import type { PanelTab } from '../../core/types'
 import { useAuthUser } from '../auth/useProfile'
+import { EmptyPlaceholder } from '../common/EmptyPlaceholder'
 import {
   ActivityIcon,
   DatabaseIcon,
@@ -154,15 +155,11 @@ export function Inspector({
         ) : panelTab === 'python' ? (
           <PythonPanel />
         ) : traces.length === 0 ? (
-          <div className="panel-empty">
-            <div className="panel-empty-icon" aria-hidden>
-              <ActivityIcon size={24} />
-            </div>
-            <div className="panel-empty-title">No activity yet</div>
-            <div className="panel-empty-desc">
-              Steps taken to read, combine, and summarize your data will appear here.
-            </div>
-          </div>
+          <EmptyPlaceholder
+            icon={<ActivityIcon size={17} />}
+            title="No activity yet"
+            description="Steps taken to query and summarize your data appear here."
+          />
         ) : (
           <div className="trace-list">
             <div className="trace-list-meta">

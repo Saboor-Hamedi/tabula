@@ -42,12 +42,37 @@ export function isNumericOrStatValue(value: string): boolean {
 }
 
 /**
+ * Strips redundant outer JSON/CSV escaped quotes (e.g. `"\"525630\""` -> `525630`,
+ * `\"525630\"` -> `525630`) that can appear on stringified SQL/Python result cells
+ * during streaming before final formatting.
+ */
+export function unwrapEscapedQuotes(raw: string): string {
+  let value = raw.trim()
+  for (let pass = 0; pass < 3; pass += 1) {
+    if (value.length >= 4 && value.startsWith('\\"') && value.endsWith('\\"')) {
+      value = value.slice(2, -2).trim()
+      continue
+    }
+    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+      const inner = value.slice(1, -1)
+      // Unwrap if it's a quoted scalar/escaped value (not two separate quoted strings like `"a" and "b"`)
+      if (!inner.includes('" ') && !inner.includes(' "')) {
+        value = inner.replace(/\\"/g, '"').trim()
+        continue
+      }
+    }
+    break
+  }
+  return value
+}
+
+/**
  * Formats decimal numbers inside table cells to at most 1 decimal place
  * (e.g. "94.4444434343" -> "94.4", "94.0000" -> "94", "94.34%" -> "94.3%")
  * while leaving dates, IDs, and prose strings untouched.
  */
 export function formatTableCellText(raw: string): string {
-  const trimmed = raw.trim()
+  const trimmed = unwrapEscapedQuotes(raw)
   if (!trimmed) return ''
   // Match pure or currency/percent decimal numbers: e.g. 94.444443, $1,234.567, 88.25%
   const singleMatch = /^([$€£₨¥]?)([+-]?\d[\d,]*)\.(\d{2,})(%?)$/.exec(trimmed)

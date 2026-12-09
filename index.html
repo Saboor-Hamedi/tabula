@@ -142,11 +142,11 @@
       }
       .js-ready body {
         margin: 0;
-        background: #faf9f6;
-        color: #111827;
+        background: #faf9f7;
+        color: #14171c;
       }
       [data-theme='dark'].js-ready body {
-        background: #0d0d0f;
+        background: #121213;
         color: #f3f4f6;
       }
 
@@ -155,20 +155,20 @@
         position: fixed;
         inset: 0;
         z-index: 9999;
-        background: #faf9f6;
-        color: #111827;
+        background: #faf9f7;
+        color: #14171c;
         font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
         --sk-surface: #ffffff;
         --sk-surface-2: #f4f3ef;
-        --sk-border: rgba(17, 24, 39, 0.09);
-        --sk-fill: rgba(17, 24, 39, 0.08);
-        --sk-fill-strong: rgba(17, 24, 39, 0.13);
+        --sk-border: rgba(20, 23, 28, 0.09);
+        --sk-fill: rgba(20, 23, 28, 0.08);
+        --sk-fill-strong: rgba(20, 23, 28, 0.13);
       }
       [data-theme='dark'] .boot-sk-shell {
-        background: #0d0d0f;
+        background: #121213;
         color: #f3f4f6;
-        --sk-surface: #131316;
-        --sk-surface-2: #1b1b20;
+        --sk-surface: #18181a;
+        --sk-surface-2: #202023;
         --sk-border: rgba(255, 255, 255, 0.08);
         --sk-fill: rgba(255, 255, 255, 0.07);
         --sk-fill-strong: rgba(255, 255, 255, 0.12);
@@ -430,46 +430,63 @@
         min-height: 0;
       }
 
-      /* Responsive: md (<= 1024px) */
+      /* Responsive: md (<= 1024px) — applies to both HTML boot skeleton and React Suspense fallback */
       @media (max-width: 1024px) {
         #boot-skeleton-workspace .boot-sk-sidebar,
-        #boot-skeleton-workspace .boot-sk-ws-right {
-          display: none;
+        #boot-skeleton-workspace .boot-sk-ws-right,
+        .boot-sk-shell.is-ws-sk .boot-sk-sidebar,
+        .boot-sk-shell.is-ws-sk .boot-sk-ws-right {
+          display: none !important;
         }
-        #boot-skeleton-workspace .boot-sk-ws-chat {
-          padding: 20px 6px 8px;
+        #boot-skeleton-workspace .boot-sk-ws-chat,
+        .boot-sk-shell.is-ws-sk .boot-sk-ws-chat {
+          padding: 16px 8px 10px;
+          justify-content: flex-end;
         }
-        #boot-skeleton-workspace .boot-sk-ws-composer {
+        #boot-skeleton-workspace .boot-sk-ws-chat > .boot-sk-bar,
+        .boot-sk-shell.is-ws-sk .boot-sk-ws-chat > .boot-sk-bar {
+          margin: auto 0;
+        }
+        #boot-skeleton-workspace .boot-sk-ws-composer,
+        .boot-sk-shell.is-ws-sk .boot-sk-ws-composer {
           max-width: none;
-          height: 78px;
+          height: 76px;
         }
-        #boot-skeleton-workspace .boot-sk-ws-bottom-tabs {
-          display: flex;
+        #boot-skeleton-workspace .boot-sk-ws-bottom-tabs,
+        .boot-sk-shell.is-ws-sk .boot-sk-ws-bottom-tabs {
+          display: flex !important;
         }
-        #boot-skeleton-dashboard .boot-sk-dash-main {
+        #boot-skeleton-dashboard .boot-sk-dash-main,
+        .boot-sk-shell.is-dash-sk .boot-sk-dash-main {
           padding: 18px 20px;
         }
-        #boot-skeleton-dashboard .boot-sk-dash-kpis {
+        #boot-skeleton-dashboard .boot-sk-dash-kpis,
+        .boot-sk-shell.is-dash-sk .boot-sk-dash-kpis {
           grid-template-columns: repeat(2, minmax(0, 1fr));
         }
-        #boot-skeleton-dashboard .boot-sk-dash-grid {
+        #boot-skeleton-dashboard .boot-sk-dash-grid,
+        .boot-sk-shell.is-dash-sk .boot-sk-dash-grid {
           grid-template-columns: 1fr;
         }
       }
 
       /* Responsive: sm (<= 786px) */
       @media (max-width: 786px) {
-        #boot-skeleton-dashboard .boot-sk-sidebar {
-          display: none;
+        #boot-skeleton-dashboard .boot-sk-sidebar,
+        .boot-sk-shell.is-dash-sk .boot-sk-sidebar {
+          display: none !important;
         }
-        #boot-skeleton-dashboard .boot-sk-mobile-toggle {
+        #boot-skeleton-dashboard .boot-sk-mobile-toggle,
+        .boot-sk-shell.is-dash-sk .boot-sk-mobile-toggle {
           display: block;
         }
-        #boot-skeleton-dashboard .boot-sk-dash-main {
+        #boot-skeleton-dashboard .boot-sk-dash-main,
+        .boot-sk-shell.is-dash-sk .boot-sk-dash-main {
           padding: 14px 12px;
           gap: 12px;
         }
-        #boot-skeleton-dashboard .boot-sk-dash-kpis {
+        #boot-skeleton-dashboard .boot-sk-dash-kpis,
+        .boot-sk-shell.is-dash-sk .boot-sk-dash-kpis {
           grid-template-columns: repeat(2, minmax(0, 1fr));
           gap: 10px;
         }

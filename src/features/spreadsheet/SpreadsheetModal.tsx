@@ -24,6 +24,7 @@ import {
   SearchIcon,
   SheetIcon,
   SlidersIcon,
+  SparklesIcon,
 } from '../common/Icons'
 import type {
   SelectionRange,
@@ -51,11 +52,28 @@ const SLICE_PRESETS = [5, 10, 25, 50, 100]
 export interface SpreadsheetModalProps {
   source: SpreadsheetSource | null
   onClose: () => void
+  onAskAboutSheet?: (prompt: string) => void
 }
 
 function formatCellDisplay(value: unknown): string {
   if (value === null || value === undefined) return ''
-  return String(value)
+  let text = String(value)
+  for (let pass = 0; pass < 3; pass += 1) {
+    const trimmed = text.trim()
+    if (trimmed.length >= 4 && trimmed.startsWith('\\"') && trimmed.endsWith('\\"')) {
+      text = trimmed.slice(2, -2)
+      continue
+    }
+    if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"')) {
+      const inner = trimmed.slice(1, -1)
+      if (!inner.includes('" ') && !inner.includes(' "')) {
+        text = inner.replace(/\\"/g, '"')
+        continue
+      }
+    }
+    break
+  }
+  return text
 }
 
 function formatStatNum(value: number): string {
@@ -65,17 +83,29 @@ function formatStatNum(value: number): string {
     : value.toLocaleString(undefined, { maximumFractionDigits: 3 })
 }
 
-export function SpreadsheetModal({ source, onClose }: SpreadsheetModalProps) {
+export function SpreadsheetModal({
+  source,
+  onClose,
+  onAskAboutSheet,
+}: SpreadsheetModalProps) {
   if (!source) return null
-  return <SpreadsheetWorkbook source={source} onClose={onClose} />
+  return (
+    <SpreadsheetWorkbook
+      source={source}
+      onClose={onClose}
+      onAskAboutSheet={onAskAboutSheet}
+    />
+  )
 }
 
 function SpreadsheetWorkbook({
   source,
   onClose,
+  onAskAboutSheet,
 }: {
   source: SpreadsheetSource
   onClose: () => void
+  onAskAboutSheet?: (prompt: string) => void
 }) {
   const initialSheet = useMemo(() => {
     if (source.kind === 'session') {
@@ -118,6 +148,10 @@ function SpreadsheetWorkbook({
   // Column widths & menus
   const [colWidths, setColWidths] = useState<Record<number, number>>({})
   const [openColMenu, setOpenColMenu] = useState<number | null>(null)
+  const [sheetMenuOpen, setSheetMenuOpen] = useState(false)
+  const [sheetSearch, setSheetSearch] = useState('')
+  const sheetTabsRef = useRef<HTMLDivElement>(null)
+  const sheetMenuRef = useRef<HTMLDivElement>(null)
 
   // Selection state
   const [selection, setSelection] = useState<SelectionRange | null>({
@@ -533,6 +567,44 @@ function SpreadsheetWorkbook({
 
   const normRange = selection ? normalizeRange(selection) : null
 
+  const filteredSheetList = useMemo(() => {
+    const q = sheetSearch.trim().toLowerCase()
+    return sheetList
+      .map((sheet, idx) => ({ sheet, idx }))
+      .filter(({ sheet }) => !q || sheet.name.toLowerCase().includes(q))
+  }, [sheetList, sheetSearch])
+
+  useEffect(() => {
+    if (!sheetMenuOpen) return
+    const handleOutside = (event: MouseEvent) => {
+      if (sheetMenuRef.current && !sheetMenuRef.current.contains(event.target as Node)) {
+        setSheetMenuOpen(false)
+      }
+    }
+    const handleEsc = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSheetMenuOpen(false)
+    }
+    document.addEventListener('mousedown', handleOutside)
+    document.addEventListener('keydown', handleEsc)
+    return () => {
+      document.removeEventListener('mousedown', handleOutside)
+      document.removeEventListener('keydown', handleEsc)
+    }
+  }, [sheetMenuOpen])
+
+  useEffect(() => {
+    const strip = sheetTabsRef.current
+    if (!strip) return
+    const activeEl = strip.querySelector<HTMLButtonElement>('[aria-selected="true"]')
+    activeEl?.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
+  }, [activeSheetIdx])
+
+  const scrollSheetTabs = (direction: -1 | 1) => {
+    const strip = sheetTabsRef.current
+    if (!strip) return
+    strip.scrollBy({ left: direction * 260, behavior: 'smooth' })
+  }
+
   const modalNode = (
     <div
       className="sheet-modal-backdrop"
@@ -570,6 +642,32 @@ function SpreadsheetWorkbook({
           </div>
 
           <div className="sheet-title-actions">
+            {onAskAboutSheet ? (
+              <button
+                type="button"
+                className="sheet-action-btn is-ask"
+                onClick={() => {
+                  const sheetName = sheetList[activeSheetIdx]?.name || currentSheet.name || 'this sheet'
+                  const norm = selection ? normalizeRange(selection) : null
+                  const selectedCols = norm
+                    ? currentSheet.headers
+                        .slice(norm.minCol, norm.maxCol + 1)
+                        .filter(Boolean)
+                        .slice(0, 5)
+                    : []
+                  const rangeStr = selection ? formatRangeLabel(selection) : null
+                  const prompt =
+                    selectedCols.length > 0 && rangeStr
+                      ? `Analyze sheet "${sheetName}" (selected range ${rangeStr}, columns: ${selectedCols.join(', ')}): summarize key stats, outliers, and actionable takeaways with a clean table and chart.`
+                      : `Analyze sheet "${sheetName}" from "${source.title}": summarize key metrics, top/bottom performers, anomalies, and plot a clean chart.`
+                  onAskAboutSheet(prompt)
+                }}
+                title="Ask Tabula to analyze this sheet or selected cells"
+              >
+                <SparklesIcon size={13} />
+                <span>Ask Tabula</span>
+              </button>
+            ) : null}
             <button
               type="button"
               className="sheet-action-btn is-excel"
@@ -1237,7 +1335,97 @@ function SpreadsheetWorkbook({
 
         {/* 5. Bottom Excel Sheet Tabs & Live Selection Math Status Bar */}
         <footer className="sheet-statusbar">
-          <div className="sheet-tabs-strip" role="tablist" aria-label="Workbook sheets">
+          <div className="sheet-nav-controls" ref={sheetMenuRef}>
+            <button
+              type="button"
+              className="sheet-nav-arrow"
+              onClick={() => scrollSheetTabs(-1)}
+              title="Scroll sheets left"
+              aria-label="Scroll sheets left"
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              className="sheet-nav-arrow"
+              onClick={() => scrollSheetTabs(1)}
+              title="Scroll sheets right"
+              aria-label="Scroll sheets right"
+            >
+              ›
+            </button>
+            <button
+              type="button"
+              className={`sheet-all-btn ${sheetMenuOpen ? 'is-open' : ''}`}
+              onClick={() => {
+                setSheetMenuOpen((v) => !v)
+                setSheetSearch('')
+              }}
+              aria-expanded={sheetMenuOpen}
+              aria-haspopup="listbox"
+              title={`Browse all ${sheetList.length} sheets`}
+            >
+              <span aria-hidden="true">☰</span>
+              <span>
+                {activeSheetIdx + 1}/{sheetList.length}
+              </span>
+            </button>
+
+            {sheetMenuOpen ? (
+              <div className="sheet-all-popover" role="dialog" aria-label="All workbook sheets">
+                <div className="sheet-all-popover-head">
+                  <span className="sheet-all-popover-title">
+                    All Sheets ({sheetList.length})
+                  </span>
+                  {sheetList.length > 6 ? (
+                    <input
+                      type="search"
+                      className="sheet-all-search"
+                      placeholder="Filter sheets…"
+                      value={sheetSearch}
+                      onChange={(e) => setSheetSearch(e.target.value)}
+                      autoFocus
+                    />
+                  ) : null}
+                </div>
+                <div className="sheet-all-list" role="listbox">
+                  {filteredSheetList.length === 0 ? (
+                    <div className="sheet-all-empty">No matching sheets</div>
+                  ) : (
+                    filteredSheetList.map(({ sheet, idx }) => (
+                      <button
+                        key={`${sheet.name}-${idx}`}
+                        type="button"
+                        role="option"
+                        aria-selected={activeSheetIdx === idx}
+                        className={`sheet-all-item ${activeSheetIdx === idx ? 'is-active' : ''}`}
+                        onClick={() => {
+                          handleSelectSheet(idx)
+                          setSheetMenuOpen(false)
+                        }}
+                      >
+                        <span className="sheet-all-item-idx">{idx + 1}</span>
+                        <span className="sheet-all-item-name">{sheet.name}</span>
+                        <span className="sheet-all-item-rows">{formatCount(sheet.rowCount)}</span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          <div
+            ref={sheetTabsRef}
+            className="sheet-tabs-strip"
+            role="tablist"
+            aria-label="Workbook sheets"
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && sheetTabsRef.current) {
+                sheetTabsRef.current.scrollLeft += e.deltaY
+              }
+            }}
+          >
             {sheetList.map((sheet, idx) => (
               <button
                 key={`${sheet.name}-${idx}`}
@@ -1246,6 +1434,7 @@ function SpreadsheetWorkbook({
                 aria-selected={activeSheetIdx === idx}
                 className={`sheet-bottom-tab ${activeSheetIdx === idx ? 'is-active' : ''}`}
                 onClick={() => handleSelectSheet(idx)}
+                title={`${sheet.name} (${formatCount(sheet.rowCount)} rows)`}
               >
                 <span>{sheet.name}</span>
                 <span className="sheet-tab-count">{formatCount(sheet.rowCount)}</span>
@@ -1277,7 +1466,7 @@ function SpreadsheetWorkbook({
                 ) : null}
               </>
             ) : (
-              <span>Ready · Shift+Click or drag to calculate Sum / Avg / Min / Max</span>
+              <span>Ready</span>
             )}
           </div>
         </footer>

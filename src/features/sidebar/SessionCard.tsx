@@ -1,21 +1,22 @@
-import { memo } from 'react'
-import type { DetectedJoin } from '../../core/profiling/detectJoins'
-import type { Session, TableSummary } from '../../core/types'
+import { memo, useMemo } from 'react'
+import type { Session } from '../../core/types'
 import { formatCount } from '../../core/utils/format'
 import {
   ChevronDownIcon,
   ChevronRightIcon,
   ExternalIcon,
-  KeyIcon,
   TableIcon,
   TrashIcon,
 } from '../common/Icons'
 import { DeleteSessionButton } from '../session/DeleteSessionButton'
 import { useSessionActions, useSessionState } from '../SessionProvider'
+import { groupTablesBySourceFile } from './sessionFileGroups'
 
 /**
- * Sleek, compact session (folder) row in the sidebar, with expandable
- * user-uploaded sub-files underneath and individual sub-file deletion.
+ * Sleek, compact session (folder) row in the sidebar.
+ *
+ * Groups multi-sheet Excel workbooks into one clean file row (with sheet count)
+ * instead of listing every worksheet as a separate sub-file.
  */
 
 export interface SessionCardProps {
@@ -24,18 +25,6 @@ export interface SessionCardProps {
   expanded: boolean
   onToggleExpand: (sessionId: string) => void
   onSelect: (sessionId: string) => void
-  detectedJoins?: DetectedJoin[]
-}
-
-function getSubfileDisplayName(table: TableSummary, allTables: TableSummary[]): string {
-  if (table.sourceFile) {
-    const sameSourceCount = allTables.filter((t) => t.sourceFile === table.sourceFile).length
-    if (sameSourceCount === 1) {
-      return table.sourceFile
-    }
-    return `${table.sourceFile} · ${table.name}`
-  }
-  return table.name
 }
 
 export const SessionCard = memo(function SessionCard({
@@ -44,16 +33,22 @@ export const SessionCard = memo(function SessionCard({
   expanded,
   onToggleExpand,
   onSelect,
-  detectedJoins,
 }: SessionCardProps) {
   const { spreadsheetSource } = useSessionState()
-  const { openSpreadsheet, removeSessionTable, sendMessage } = useSessionActions()
-  // Only user-uploaded / dragged files appear as sub-files under the main session folder.
-  const userTables = (session?.tables ?? []).filter((t) => !t.generated)
-  const fileCount = userTables.length
-  const canDragToChat = fileCount > 0
-  const showChildren = expanded && fileCount > 0
-  const joins = active && fileCount >= 2 && Array.isArray(detectedJoins) ? detectedJoins : []
+  const { openSpreadsheet, removeSessionTable } = useSessionActions()
+  const userTables = useMemo(
+    () => (session?.tables ?? []).filter((t) => !t.generated),
+    [session?.tables],
+  )
+  const fileGroups = useMemo(
+    () => groupTablesBySourceFile(userTables, session.fileName),
+    [userTables, session.fileName],
+  )
+  const fileCount = fileGroups.length
+  const hasMultipleFiles = fileCount >= 2
+  const canDragToChat = userTables.length > 0
+  const showChildren = expanded && hasMultipleFiles
+  const singleGroup = fileCount === 1 ? fileGroups[0] : null
 
   const openTableInExcel = (tableName?: string) => {
     openSpreadsheet({
@@ -76,7 +71,7 @@ export const SessionCard = memo(function SessionCard({
           e.dataTransfer.effectAllowed = 'copy'
         }}
       >
-        {fileCount > 0 ? (
+        {hasMultipleFiles ? (
           <button
             type="button"
             className="session-tree-chevron"
@@ -86,7 +81,7 @@ export const SessionCard = memo(function SessionCard({
             }}
             aria-label={expanded ? `Collapse files in ${session.fileName}` : `Expand files in ${session.fileName}`}
             aria-expanded={expanded}
-            title={expanded ? 'Collapse files' : `Show ${fileCount} file${fileCount === 1 ? '' : 's'}`}
+            title={expanded ? 'Collapse files' : `Show ${fileCount} files`}
           >
             {expanded ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
           </button>
@@ -102,9 +97,13 @@ export const SessionCard = memo(function SessionCard({
           title={session.fileName}
         >
           <span className="session-name">{session.fileName}</span>
-          {fileCount > 0 ? (
-            <span className="session-file-count" title={`${fileCount} attached file${fileCount === 1 ? '' : 's'}`}>
+          {hasMultipleFiles ? (
+            <span className="session-file-count" title={`${fileCount} attached files`}>
               {fileCount}
+            </span>
+          ) : singleGroup && singleGroup.sheetCount > 1 ? (
+            <span className="session-file-count" title={`${singleGroup.sheetCount} sheets`}>
+              {singleGroup.sheetCount}s
             </span>
           ) : null}
         </button>
@@ -130,15 +129,19 @@ export const SessionCard = memo(function SessionCard({
 
       {showChildren ? (
         <div className="session-subfiles" role="group" aria-label={`Files in ${session.fileName}`}>
-          {userTables.map((table) => {
-            const label = getSubfileDisplayName(table, userTables)
+          {fileGroups.map((group) => {
+            const firstTable = group.tables[0]
             const isOpenInModal =
               spreadsheetSource?.kind === 'session' &&
               spreadsheetSource.schemaName === session.schemaName &&
-              spreadsheetSource.initialTableName === table.name
+              group.tables.some((t) => t.name === spreadsheetSource.initialTableName)
+            const metaText =
+              group.sheetCount > 1
+                ? `${group.sheetCount} sheets`
+                : formatCount(group.totalRows)
             return (
               <div
-                key={table.name}
+                key={group.key}
                 className={`session-subfile-row ${isOpenInModal ? 'is-active' : ''}`}
               >
                 <button
@@ -147,56 +150,35 @@ export const SessionCard = memo(function SessionCard({
                   onClick={(e) => {
                     e.stopPropagation()
                     if (!active) onSelect(session.id)
-                    openTableInExcel(table.name)
+                    openTableInExcel(firstTable?.name)
                   }}
-                  title={`Open ${label} (${formatCount(table.rowCount)} rows) in Excel`}
+                  title={`Open ${group.fileName} (${
+                    group.sheetCount > 1 ? `${group.sheetCount} sheets, ` : ''
+                  }${formatCount(group.totalRows)} rows) in Excel`}
                 >
                   <TableIcon size={12} className="session-subfile-icon" />
-                  <span className="session-subfile-name">{label}</span>
-                  <span className="session-subfile-rows">{formatCount(table.rowCount)}</span>
+                  <span className="session-subfile-name">{group.fileName}</span>
+                  <span className="session-subfile-rows">{metaText}</span>
                 </button>
                 <button
                   type="button"
                   className="session-subfile-del-btn"
                   onClick={(e) => {
                     e.stopPropagation()
-                    void removeSessionTable(session.id, table.name)
+                    void (async () => {
+                      for (const t of group.tables) {
+                        await removeSessionTable(session.id, t.name)
+                      }
+                    })()
                   }}
-                  title={`Remove ${label}`}
-                  aria-label={`Remove ${label}`}
+                  title={`Remove ${group.fileName}`}
+                  aria-label={`Remove ${group.fileName}`}
                 >
                   <TrashIcon size={11} />
                 </button>
               </div>
             )
           })}
-
-          {joins.length > 0 ? (
-            <button
-              type="button"
-              className="session-join-link-btn"
-              onClick={(e) => {
-                e.stopPropagation()
-                const summary = joins
-                  .slice(0, 3)
-                  .map((j) => `${j.leftTable}.${j.leftColumn} = ${j.rightTable}.${j.rightColumn}`)
-                  .join(', ')
-                void sendMessage(
-                  `Combine and analyze the attached files using their matching columns (${summary}). Summarize key combined metrics, unmatched records, and top insights with a table and chart.`,
-                )
-              }}
-              title={joins
-                .slice(0, 4)
-                .map((j) => `${j.leftTable}.${j.leftColumn} ↔ ${j.rightTable}.${j.rightColumn}`)
-                .join('\n')}
-            >
-              <KeyIcon size={11} />
-              <span className="session-join-link-text">
-                {joins[0].leftTable}.{joins[0].leftColumn} ↔ {joins[0].rightTable}.{joins[0].rightColumn}
-              </span>
-              <span className="session-join-link-cta">Combine</span>
-            </button>
-          ) : null}
         </div>
       ) : null}
     </div>

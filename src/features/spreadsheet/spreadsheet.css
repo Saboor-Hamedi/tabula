@@ -954,36 +954,218 @@
 .sheet-statusbar {
   flex: none;
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: space-between;
-  gap: 12px;
-  min-height: 34px;
-  padding: 0 12px 0 6px;
+  gap: 8px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px 0 4px;
   border-top: 1px solid var(--border);
   background: var(--surface-2);
+  position: relative;
+}
+
+.sheet-nav-controls {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 6px;
+  border-right: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.sheet-nav-arrow {
+  width: 24px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+
+.sheet-nav-arrow:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.sheet-all-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color var(--transition), color var(--transition), background var(--transition);
+}
+
+.sheet-all-btn:hover,
+.sheet-all-btn.is-open {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.sheet-all-popover {
+  position: absolute;
+  left: 4px;
+  bottom: 42px;
+  width: 280px;
+  max-height: 340px;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  z-index: 60;
+  overflow: hidden;
+}
+
+.sheet-all-popover-head {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sheet-all-popover-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.sheet-all-search {
+  width: 100%;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.sheet-all-search:focus {
+  border-color: var(--accent);
+}
+
+.sheet-all-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sheet-all-empty {
+  padding: 14px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.sheet-all-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+
+.sheet-all-item:hover {
+  background: var(--surface-hover);
+}
+
+.sheet-all-item.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.sheet-all-item-idx {
+  width: 20px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.sheet-all-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-all-item-rows {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 
 .sheet-tabs-strip {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: stretch;
-  gap: 2px;
+  gap: 1px;
   overflow-x: auto;
-  max-width: 60%;
+  scrollbar-width: none;
+}
+
+.sheet-tabs-strip::-webkit-scrollbar {
+  display: none;
 }
 
 .sheet-bottom-tab {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
+  gap: 5px;
+  padding: 0 11px;
   border: none;
-  border-top: 2px solid transparent;
+  border-bottom: 2.5px solid transparent;
+  border-right: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 550;
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
   transition: background var(--transition), color var(--transition);
 }
 
@@ -995,7 +1177,8 @@
 .sheet-bottom-tab.is-active {
   background: var(--surface);
   color: var(--accent);
-  border-top-color: var(--accent);
+  font-weight: 700;
+  border-bottom-color: var(--accent);
   border-left: 1px solid var(--border);
   border-right: 1px solid var(--border);
 }

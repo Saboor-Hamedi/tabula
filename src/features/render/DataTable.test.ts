@@ -42,4 +42,11 @@ describe('DataTable numeric & statistical value detection', () => {
     expect(formatTableCellText('16.70 ± 1.2845')).toBe('16.7 ± 1.3')
     expect(formatTableCellText('94.0000')).toBe('94')
   })
+
+  it('unwraps escaped JSON/CSV quote artifacts like "\\\"525630\\\"" cleanly', () => {
+    expect(formatTableCellText('"\\"525630\\""')).toBe('525630')
+    expect(formatTableCellText('\\"525630\\"')).toBe('525630')
+    expect(formatTableCellText('"525630"')).toBe('525630')
+    expect(formatTableCellText('""525630""')).toBe('525630')
+  })
 })

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import mermaid from 'mermaid'
 import { MermaidFallback } from './MermaidFallback'
 import {
-  cssVar,
   enqueue,
   getNextRenderId,
   PIE_COLORS,
@@ -12,29 +11,37 @@ import {
 
 let initializedKey = ''
 
+function resolveIsDark(): boolean {
+  if (typeof document === 'undefined') return false
+  const explicit = document.documentElement.getAttribute('data-theme')
+  if (explicit === 'dark') return true
+  if (explicit === 'light') return false
+  return typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches
+}
+
 function ensureInitialized(dark: boolean): void {
   const key = dark ? 'dark' : 'light'
   if (initializedKey === key) return
 
-  const text = cssVar('--text', dark ? '#e8eaee' : '#14171c')
-  const muted = cssVar('--text-muted', dark ? '#767e8c' : '#868d9b')
-  const border = cssVar('--border', dark ? '#232830' : '#e6e8ec')
-  const borderStrong = cssVar('--border-strong', dark ? '#333a45' : '#d3d7de')
-  const surface = cssVar('--surface', dark ? '#12151a' : '#ffffff')
-  const surface2 = cssVar('--surface-2', dark ? '#171b21' : '#f6f7f9')
+  const text = dark ? '#f3f4f6' : '#14171c'
+  const muted = dark ? '#9ca3af' : '#5b6270'
+  const border = dark ? '#2e2e33' : '#d8d5ce'
+  const borderStrong = dark ? '#45454c' : '#b8b4aa'
+  const surface = dark ? '#18181a' : '#ffffff'
+  const surface2 = dark ? '#202023' : '#f4f3ef'
 
   const themeVariables: Record<string, unknown> = {
     background: 'transparent',
-    primaryColor: dark ? '#1e3a8a' : '#dbeafe',
-    primaryBorderColor: dark ? '#60a5fa' : '#2563eb',
-    primaryTextColor: dark ? '#eff6ff' : '#0f172a',
-    secondaryColor: dark ? '#7c2d12' : '#ffedd5',
-    secondaryBorderColor: dark ? '#fb923c' : '#ea580c',
-    secondaryTextColor: dark ? '#ffedd5' : '#7c2d12',
-    tertiaryColor: dark ? '#14532d' : '#dcfce7',
-    tertiaryBorderColor: dark ? '#4ade80' : '#16a34a',
-    tertiaryTextColor: dark ? '#dcfce7' : '#14532d',
-    lineColor: dark ? '#64748b' : '#64748b',
+    primaryColor: dark ? '#133834' : '#e8f3f1',
+    primaryBorderColor: dark ? '#2dd4bf' : '#0f766e',
+    primaryTextColor: text,
+    secondaryColor: dark ? '#3a2415' : '#fef3e6',
+    secondaryBorderColor: dark ? '#fb923c' : '#d97706',
+    secondaryTextColor: text,
+    tertiaryColor: dark ? '#172e21' : '#e7f5ee',
+    tertiaryBorderColor: dark ? '#34d399' : '#0f7b52',
+    tertiaryTextColor: text,
+    lineColor: dark ? '#9ca3af' : '#64748b',
     textColor: text,
     mainBkg: surface,
     nodeBorder: borderStrong,
@@ -78,11 +85,19 @@ function ensureInitialized(dark: boolean): void {
     fontFamily: 'Inter, system-ui, -apple-system, "Segoe UI", sans-serif',
     themeVariables,
     themeCSS: `
-      .nodeLabel, .edgeLabel, .label { font-weight: 550; }
+      .nodeLabel, .edgeLabel, .label, .label text, foreignObject span, foreignObject div, foreignObject p {
+        color: ${text} !important;
+        fill: ${text} !important;
+        font-weight: 550;
+      }
+      .edgeLabel rect {
+        fill: ${surface} !important;
+        opacity: 0.96 !important;
+      }
       .node rect, .node polygon, .node circle { rx: 8px; ry: 8px; }
       .chart-title text, .pieTitleText { font-weight: 700; }
       .chart-title text, .bottom-axis text, .left-axis text,
-      .pieTitleText, .legend text, .plot text { fill: ${text}; }
+      .pieTitleText, .legend text, .plot text { fill: ${text} !important; }
     `,
     flowchart: { curve: 'basis', padding: 12, useMaxWidth: true, wrappingWidth: 240 },
     pie: { textPosition: 0.62, useMaxWidth: true },
@@ -130,17 +145,21 @@ interface RenderState {
 export function MermaidDiagram({ code }: MermaidDiagramProps) {
   const [result, setResult] = useState<RenderState | null>(null)
   const customTextColor = extractCustomTextColor(code)
-  const [dark, setDark] = useState(() =>
-    typeof window !== 'undefined'
-      ? window.matchMedia('(prefers-color-scheme: dark)').matches
-      : false,
-  )
+  const [dark, setDark] = useState(resolveIsDark)
 
   useEffect(() => {
+    const sync = () => setDark(resolveIsDark())
     const query = window.matchMedia('(prefers-color-scheme: dark)')
-    const listener = (event: MediaQueryListEvent) => setDark(event.matches)
-    query.addEventListener('change', listener)
-    return () => query.removeEventListener('change', listener)
+    query.addEventListener('change', sync)
+    const observer = new MutationObserver(sync)
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-theme'],
+    })
+    return () => {
+      query.removeEventListener('change', sync)
+      observer.disconnect()
+    }
   }, [])
 
   useEffect(() => {

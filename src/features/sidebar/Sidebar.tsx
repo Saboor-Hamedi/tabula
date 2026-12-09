@@ -1,12 +1,13 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { ACCEPTED_EXTENSIONS } from '../../core/constants'
-import { detectCrossTableJoins } from '../../core/profiling/detectJoins'
 import { openPricingModal, useUsageStatus } from '../../core/supabase/usage'
 import { formatBytes, formatCount } from '../../core/utils/format'
+import { EmptyPlaceholder } from '../common/EmptyPlaceholder'
 import { DatabaseIcon, PlusIcon, SidebarIcon, TrashIcon } from '../common/Icons'
 import { useSessionActions, useSessionState } from '../SessionProvider'
 import { UploadStatus } from '../upload/UploadStatus'
 import { SessionCard } from './SessionCard'
+import { groupTablesBySourceFile } from './sessionFileGroups'
 import { SidebarFooter } from './SidebarFooter'
 
 /**
@@ -17,7 +18,6 @@ import { SidebarFooter } from './SidebarFooter'
 const SESSION_BASE_HEIGHT = 34
 const SUBFILE_ROW_HEIGHT = 28
 const SUBFILE_GROUP_PADDING = 8
-const JOIN_ROW_HEIGHT = 30
 const RAIL_ROW_HEIGHT = 34
 const VIRTUAL_OVERSCAN = 8
 
@@ -59,7 +59,7 @@ export function Sidebar({
   closable: _closable = false,
   onSelectSessionComplete,
 }: SidebarProps) {
-  const { sessions, activeSession, digest, upload, uploadQueue } = useSessionState()
+  const { sessions, activeSession, upload, uploadQueue } = useSessionState()
   const { selectSession, uploadFiles, newChat, clearAllLocalData, openSettings } = useSessionActions()
   const { usage } = useUsageStatus()
   const trialExpired = Boolean(usage?.trialExpired)
@@ -83,11 +83,6 @@ export function Sidebar({
     return () => observer.disconnect()
   }, [collapsed])
 
-  const detectedJoins = useMemo(() => {
-    const userTableCount = (activeSession?.tables ?? []).filter((t) => !t.generated).length
-    return activeSession && userTableCount >= 2 ? detectCrossTableJoins(digest) : []
-  }, [activeSession, digest])
-
   const filteredSessions = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase()
     if (!q) return sessions
@@ -106,9 +101,9 @@ export function Sidebar({
 
   const isSessionExpanded = useCallback(
     (sessionId: string, fileCount: number): boolean => {
-      if (fileCount === 0) return false
+      if (fileCount < 2) return false
       if (sessionId in expandedOverrides) return expandedOverrides[sessionId]
-      // Auto-expand the active session so dropped files appear immediately underneath it
+      // Auto-expand the active session only when 2+ files are attached
       return sessionId === activeSession?.id
     },
     [activeSession?.id, expandedOverrides],
@@ -148,14 +143,11 @@ export function Sidebar({
       if (collapsed) {
         offsets[i + 1] = offsets[i] + RAIL_ROW_HEIGHT
       } else {
-        const fileCount = (s.tables ?? []).filter((t) => !t.generated).length
+        const fileCount = groupTablesBySourceFile(s.tables ?? [], s.fileName).length
         const expanded = isSessionExpanded(s.id, fileCount)
-        const hasJoinBar = expanded && s.id === activeSession?.id && detectedJoins.length > 0
         const itemHeight =
           SESSION_BASE_HEIGHT +
-          (expanded
-            ? fileCount * SUBFILE_ROW_HEIGHT + SUBFILE_GROUP_PADDING + (hasJoinBar ? JOIN_ROW_HEIGHT : 0)
-            : 0)
+          (expanded ? fileCount * SUBFILE_ROW_HEIGHT + SUBFILE_GROUP_PADDING : 0)
         offsets[i + 1] = offsets[i] + itemHeight
       }
     }
@@ -163,7 +155,7 @@ export function Sidebar({
       offsets,
       totalHeight: offsets[filteredSessions.length] ?? 0,
     }
-  }, [filteredSessions, collapsed, isSessionExpanded, activeSession?.id, detectedJoins.length])
+  }, [filteredSessions, collapsed, isSessionExpanded])
 
   const startIndex =
     filteredSessions.length === 0
@@ -355,9 +347,11 @@ export function Sidebar({
 
             if (sessions.length === 0 && busyItems.length === 0) {
               return (
-                <div className="sidebar-empty">
-                  <span>No sessions yet</span>
-                </div>
+                <EmptyPlaceholder
+                  icon={<DatabaseIcon size={17} />}
+                  title="No sessions yet"
+                  description="Drop a CSV or Excel file to start analyzing."
+                />
               )
             }
 
@@ -398,7 +392,10 @@ export function Sidebar({
                   >
                     {visibleSessions.map((session) => {
                       const isActive = session.id === activeSession?.id
-                      const userFileCount = (session.tables ?? []).filter((t) => !t.generated).length
+                      const userFileCount = groupTablesBySourceFile(
+                        session.tables ?? [],
+                        session.fileName,
+                      ).length
                       const expanded = isSessionExpanded(session.id, userFileCount)
                       return (
                         <SessionCard
@@ -407,7 +404,6 @@ export function Sidebar({
                           active={isActive}
                           expanded={expanded}
                           onToggleExpand={toggleSessionExpand}
-                          detectedJoins={isActive ? detectedJoins : undefined}
                           onSelect={(id) => {
                             selectSession(id)
                             onSelectSessionComplete?.()

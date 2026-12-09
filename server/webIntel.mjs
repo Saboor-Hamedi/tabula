@@ -960,7 +960,81 @@ async function fetchLiveSocialTrends(regionInfo, limit = 15) {
   return items.slice(0, limit)
 }
 
-async function searchTavily(query, mode, limit, apiKey) {
+async function searchYouTubeDirect(query, regionInfo, limit = 6) {
+  const clean = String(query ?? '').trim()
+  if (!clean) return []
+  try {
+    const gl = regionInfo?.gl || 'US'
+    const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(clean)}&hl=en&gl=${encodeURIComponent(gl)}`
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      headers: {
+        'User-Agent': USER_AGENT,
+        'Accept-Language': 'en-US,en;q=0.9',
+      },
+    })
+    if (!res.ok) return []
+    const html = await res.text()
+    const marker = 'var ytInitialData = '
+    const startIdx = html.indexOf(marker)
+    if (startIdx < 0) return []
+    const jsonStart = startIdx + marker.length
+    const endIdx = html.indexOf(';</script>', jsonStart)
+    if (endIdx < 0) return []
+    const data = JSON.parse(html.slice(jsonStart, endIdx))
+
+    const videos = []
+    const seenIds = new Set()
+    const walk = (node) => {
+      if (!node || typeof node !== 'object' || videos.length >= limit) return
+      if (node.videoRenderer && typeof node.videoRenderer.videoId === 'string') {
+        const vr = node.videoRenderer
+        const videoId = vr.videoId
+        if (/^[a-zA-Z0-9_-]{11}$/.test(videoId) && !seenIds.has(videoId)) {
+          seenIds.add(videoId)
+          const title =
+            vr.title?.runs?.map((r) => r.text).join('') ||
+            vr.title?.simpleText ||
+            'YouTube Video'
+          const author =
+            vr.ownerText?.runs?.[0]?.text ||
+            vr.longBylineText?.runs?.[0]?.text ||
+            'YouTube'
+          const views = vr.shortViewCountText?.simpleText || vr.viewCountText?.simpleText || ''
+          const duration = vr.lengthText?.simpleText || ''
+          const publishedAt = vr.publishedTimeText?.simpleText || undefined
+          const snippetParts = [author, views, duration].filter(Boolean)
+          videos.push({
+            title: String(title).slice(0, 180),
+            url: `https://www.youtube.com/watch?v=${videoId}`,
+            source: 'youtube.com',
+            platform: 'youtube',
+            videoId,
+            author,
+            thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+            snippet: snippetParts.join(' · '),
+            publishedAt,
+            kind: 'video',
+          })
+        }
+        return
+      }
+      if (Array.isArray(node)) {
+        for (const item of node) walk(item)
+      } else {
+        for (const val of Object.values(node)) {
+          if (val && typeof val === 'object') walk(val)
+        }
+      }
+    }
+    walk(data)
+    return videos
+  } catch {
+    return []
+  }
+}
+
+async function searchTavily(query, mode, limit, apiKey, extraOptions = {}) {
   const res = await fetch('https://api.tavily.com/search', {
     method: 'POST',
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
@@ -971,6 +1045,7 @@ async function searchTavily(query, mode, limit, apiKey) {
       topic: mode === 'trends' || mode === 'news' ? 'news' : 'general',
       max_results: limit,
       include_answer: true,
+      ...extraOptions,
     }),
   })
   if (!res.ok) return null
@@ -998,6 +1073,86 @@ async function searchTavily(query, mode, limit, apiKey) {
 /**
  * Searches the live web and/or regional news & market trends.
  */
+function extractVideoMeta(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return null
+  let parsed
+  try {
+    parsed = new URL(rawUrl.trim())
+  } catch {
+    return null
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '')
+  if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtu.be') {
+    let videoId = null
+    if (host === 'youtu.be') {
+      videoId = parsed.pathname.split('/').filter(Boolean)[0] ?? null
+    } else if (parsed.pathname === '/watch') {
+      videoId = parsed.searchParams.get('v')
+    } else if (parsed.pathname.startsWith('/shorts/') || parsed.pathname.startsWith('/embed/')) {
+      videoId = parsed.pathname.split('/').filter(Boolean)[1] ?? null
+    }
+    if (videoId && /^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+      return {
+        platform: 'youtube',
+        videoId,
+        thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+      }
+    }
+  }
+  if (host === 'tiktok.com' || host === 'm.tiktok.com') {
+    const match = parsed.pathname.match(/^\/(@[^/]+)\/video\/(\d+)/i)
+    if (match) {
+      return {
+        platform: 'tiktok',
+        authorHandle: match[1],
+        videoId: match[2],
+        thumbnail: null,
+      }
+    }
+  }
+  return null
+}
+
+async function enrichVideoResults(items) {
+  return Promise.all(
+    items.map(async (item) => {
+      const meta = extractVideoMeta(item.url)
+      if (!meta) return item
+      if (meta.platform === 'youtube') {
+        return { ...item, platform: 'youtube', videoId: meta.videoId, thumbnail: meta.thumbnail }
+      }
+      // Best-effort TikTok public oEmbed thumbnail enrichment
+      try {
+        const controller = new AbortController()
+        const timer = setTimeout(() => controller.abort(), 2500)
+        const res = await fetch(
+          `https://www.tiktok.com/oembed?url=${encodeURIComponent(item.url)}`,
+          { signal: controller.signal, headers: { 'User-Agent': USER_AGENT } },
+        ).finally(() => clearTimeout(timer))
+        if (res.ok) {
+          const data = await res.json()
+          return {
+            ...item,
+            platform: 'tiktok',
+            videoId: meta.videoId,
+            author: data?.author_name || meta.authorHandle,
+            thumbnail: data?.thumbnail_url || null,
+            title: item.title || data?.title || `TikTok ${meta.authorHandle}`,
+          }
+        }
+      } catch {
+        // Keep base metadata cleanly
+      }
+      return {
+        ...item,
+        platform: 'tiktok',
+        videoId: meta.videoId,
+        author: meta.authorHandle,
+      }
+    }),
+  )
+}
+
 export async function searchWeb({ query, mode = 'web', region = '', limit = 8 }) {
   const cleanQuery = String(query ?? '').trim()
   if (!cleanQuery) {
@@ -1006,7 +1161,13 @@ export async function searchWeb({ query, mode = 'web', region = '', limit = 8 })
 
   const startedAt = Date.now()
   const safeLimit = Math.max(2, Math.min(12, Number(limit) || 8))
-  const safeMode = mode === 'trends' || mode === 'news' ? mode : 'web'
+  const looksLikeVideoQuery = /\b(youtube|tiktok|video|videos|shorts|reels)\b/i.test(cleanQuery)
+  const safeMode =
+    mode === 'trends' || mode === 'news' || mode === 'videos'
+      ? mode
+      : looksLikeVideoQuery
+        ? 'videos'
+        : 'web'
   const regionInfo = resolveRegion(region, cleanQuery)
 
   // In trends mode, pull real-time Google Trends RSS + live X/Twitter country hashtags in parallel
@@ -1018,9 +1179,9 @@ export async function searchWeb({ query, mode = 'web', region = '', limit = 8 })
         ])
       : Promise.resolve([[], []])
 
-  // Prefer Tavily if configured on the server
+  // Prefer Tavily if configured on the server (skip early return for videos so direct YouTube + TikTok enrichment runs)
   const tavilyKey = String(process.env.TAVILY_API_KEY ?? '').trim()
-  if (tavilyKey) {
+  if (tavilyKey && safeMode !== 'videos') {
     try {
       const [tavily, [liveGoogleTrends, liveSocialTrends]] = await Promise.all([
         searchTavily(cleanQuery, safeMode, safeLimit, tavilyKey),
@@ -1048,7 +1209,48 @@ export async function searchWeb({ query, mode = 'web', region = '', limit = 8 })
   let results = []
   let liveGoogleTrends = []
   let liveSocialTrends = []
-  if (safeMode === 'trends' || safeMode === 'news') {
+  if (safeMode === 'videos') {
+    const wantsTikTok = /\btiktok\b/i.test(cleanQuery)
+    const wantsYouTube = /\byoutube|shorts\b/i.test(cleanQuery)
+    const cleanTopic = cleanQuery
+      .replace(/\b(youtube|tiktok|videos?|shorts|reels|search|find|links?)\b/gi, ' ')
+      .replace(/\s+/g, ' ')
+      .trim() || cleanQuery
+
+    const videoSearches = []
+    if (wantsYouTube || !wantsTikTok) {
+      videoSearches.push(
+        searchYouTubeDirect(cleanTopic, regionInfo, Math.ceil(safeLimit * 0.7)).catch(() => []),
+      )
+    }
+    if (wantsTikTok || !wantsYouTube) {
+      if (tavilyKey) {
+        videoSearches.push(
+          searchTavily(`${cleanTopic} tiktok video`, 'web', Math.ceil(safeLimit * 0.6), tavilyKey, {
+            include_domains: ['tiktok.com'],
+          })
+            .then((r) => r?.results ?? [])
+            .catch(() => []),
+        )
+      }
+      videoSearches.push(
+        searchDuckDuckGo(`site:tiktok.com/*/video ${cleanTopic}`, regionInfo, Math.ceil(safeLimit * 0.6)).catch(
+          () => [],
+        ),
+      )
+      videoSearches.push(
+        searchDuckDuckGo(`"tiktok.com/@" ${cleanTopic}`, regionInfo, Math.ceil(safeLimit * 0.5)).catch(
+          () => [],
+        ),
+      )
+    }
+    const batches = await Promise.all(videoSearches)
+    const combined = batches.flat()
+    // Prioritize direct YouTube/TikTok watch URLs first
+    const directVideos = combined.filter((item) => Boolean(extractVideoMeta(item.url)))
+    const others = combined.filter((item) => !extractVideoMeta(item.url))
+    results = [...directVideos, ...others]
+  } else if (safeMode === 'trends' || safeMode === 'news') {
     const [newsResults, webResults, [googleTrends, socialTrends]] = await Promise.all([
       searchGoogleNewsRss(cleanQuery, regionInfo, Math.ceil(safeLimit * 0.7)).catch(() => []),
       searchDuckDuckGo(cleanQuery, regionInfo, Math.ceil(safeLimit * 0.5)).catch(() => []),
@@ -1078,10 +1280,18 @@ export async function searchWeb({ query, mode = 'web', region = '', limit = 8 })
     if (deduped.length >= safeLimit) break
   }
 
+  const enrichedResults = await enrichVideoResults(deduped)
+
   const providers = []
   if (liveGoogleTrends.length > 0) providers.push('google-trends-rss')
   if (liveSocialTrends.length > 0) providers.push('x-trends-live')
-  providers.push(safeMode === 'trends' || safeMode === 'news' ? 'google-news+duckduckgo' : 'duckduckgo')
+  providers.push(
+    safeMode === 'videos'
+      ? 'video-search+oembed'
+      : safeMode === 'trends' || safeMode === 'news'
+        ? 'google-news+duckduckgo'
+        : 'duckduckgo',
+  )
 
   return {
     query: cleanQuery,
@@ -1089,9 +1299,9 @@ export async function searchWeb({ query, mode = 'web', region = '', limit = 8 })
     region: regionInfo.name,
     provider: providers.join('+'),
     elapsedMs: Date.now() - startedAt,
-    resultCount: deduped.length,
+    resultCount: enrichedResults.length,
     ...(liveGoogleTrends.length > 0 ? { liveGoogleTrends } : {}),
     ...(liveSocialTrends.length > 0 ? { liveSocialTrends } : {}),
-    results: deduped,
+    results: enrichedResults,
   }
 }
