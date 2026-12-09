@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { ErrorBoundary } from './features/common/ErrorBoundary'
+import { GlobalTooltipHost } from './features/common/Tooltip'
 import { Navigate, Route, RouterProvider, Routes, useRouter } from './core/router'
 import { matchPath } from './core/router/match'
 import { ROUTES, userPath } from './core/router/paths'
@@ -356,6 +357,7 @@ export function AppRoot() {
       <AuthProvider>
         <RouterProvider>
           <AppRoutes />
+          <GlobalTooltipHost />
           <Suspense fallback={null}>
             <PricingModal />
           </Suspense>

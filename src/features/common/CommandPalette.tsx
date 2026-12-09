@@ -32,9 +32,10 @@ interface PaletteItem {
 export interface CommandPaletteProps {
   open: boolean
   onClose: () => void
+  onOpenShortcuts?: () => void
 }
 
-export function CommandPalette({ open, onClose }: CommandPaletteProps) {
+export function CommandPalette({ open, onClose, onOpenShortcuts }: CommandPaletteProps) {
   const { sessions, activeSession } = useSessionState()
   const {
     selectSession,
@@ -51,13 +52,56 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
   const [query, setQuery] = useState('')
   const [activeIdx, setActiveIdx] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
+  const savedFocusRef = useRef<{
+    element: HTMLElement
+    selectionStart: number | null
+    selectionEnd: number | null
+  } | null>(null)
+  const wasOpenRef = useRef(false)
 
   useEffect(() => {
-    if (!open) return
-    setQuery('')
-    setActiveIdx(0)
-    const frame = window.requestAnimationFrame(() => inputRef.current?.focus())
-    return () => window.cancelAnimationFrame(frame)
+    if (open && !wasOpenRef.current) {
+      const active = document.activeElement
+      if (active instanceof HTMLElement && active !== document.body) {
+        const isTextControl =
+          active instanceof HTMLTextAreaElement || active instanceof HTMLInputElement
+        savedFocusRef.current = {
+          element: active,
+          selectionStart: isTextControl ? active.selectionStart : null,
+          selectionEnd: isTextControl ? active.selectionEnd : null,
+        }
+      } else {
+        savedFocusRef.current = null
+      }
+      wasOpenRef.current = true
+      setQuery('')
+      setActiveIdx(0)
+      const frame = window.requestAnimationFrame(() => inputRef.current?.focus())
+      return () => window.cancelAnimationFrame(frame)
+    }
+
+    if (!open && wasOpenRef.current) {
+      wasOpenRef.current = false
+      const saved = savedFocusRef.current
+      savedFocusRef.current = null
+      if (saved && saved.element.isConnected) {
+        window.requestAnimationFrame(() => {
+          saved.element.focus({ preventScroll: true })
+          if (
+            (saved.element instanceof HTMLTextAreaElement ||
+              saved.element instanceof HTMLInputElement) &&
+            saved.selectionStart !== null &&
+            saved.selectionEnd !== null
+          ) {
+            try {
+              saved.element.setSelectionRange(saved.selectionStart, saved.selectionEnd)
+            } catch {
+              // ignore unsupported input types
+            }
+          }
+        })
+      }
+    }
   }, [open])
 
   const items = useMemo<PaletteItem[]>(() => {
@@ -69,7 +113,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       id: 'act-new-session',
       group: 'Actions',
       label: 'New session',
-      hint: 'Start a fresh chat',
+      hint: 'Ctrl + Shift + O',
       icon: <PlusIcon size={14} />,
       run: () => newChat(),
     })
@@ -127,6 +171,17 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
       icon: <SparklesIcon size={14} />,
       run: () => openPricingModal('upgrade'),
     })
+
+    if (onOpenShortcuts) {
+      list.push({
+        id: 'act-shortcuts',
+        group: 'Actions',
+        label: 'Keyboard shortcuts',
+        hint: 'Ctrl + ?',
+        icon: <SearchIcon size={14} />,
+        run: () => onOpenShortcuts(),
+      })
+    }
 
     // 1-Click Business Playbooks
     for (const pb of BUSINESS_PLAYBOOKS) {
@@ -193,6 +248,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     sendMessage,
     selectSession,
     uploadFiles,
+    onOpenShortcuts,
   ])
 
   const filtered = useMemo(() => {

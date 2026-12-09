@@ -1951,3 +1951,284 @@
   align-items: center;
   gap: 6px;
 }
+
+/* Keep Ctrl+Shift+L keyboard-focused responses pane clean without harsh ring */
+.chat-scroll:focus {
+  outline: none;
+}
+
+/* Hidden Keyboard Shortcuts Modal (Ctrl + ?) — aligned to CommandPalette & warm workspace UI */
+.shortcut-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2300;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: min(11vh, 92px) 16px 24px;
+  background: rgba(12, 14, 18, 0.42);
+  backdrop-filter: blur(4px);
+  animation: fadeIn 140ms ease;
+}
+
+.shortcut-modal-card {
+  width: min(500px, 100%);
+  max-height: min(72vh, 560px);
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.24);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: scaleIn 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.shortcut-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 16px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.shortcut-modal-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.shortcut-modal-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.shortcut-modal-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.shortcut-modal-close {
+  width: 28px;
+  height: 28px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.shortcut-modal-close:hover {
+  background: var(--surface-hover);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.shortcut-modal-body {
+  padding: 14px 16px 16px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scroll-behavior: smooth;
+}
+
+.shortcut-modal-body:focus {
+  outline: none;
+}
+
+.shortcut-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.shortcut-group-title {
+  margin: 0 0 2px;
+  padding: 0 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.shortcut-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 8px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.shortcut-row:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.shortcut-row-label {
+  min-width: 0;
+}
+
+.shortcut-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.shortcut-key-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shortcut-plus {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.shortcut-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 21px;
+  padding: 0 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-strong, var(--border));
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  box-shadow: 0 1px 0 var(--border);
+}
+
+.shortcut-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.shortcut-modal-footer .shortcut-kbd {
+  height: 18px;
+  min-width: 18px;
+  padding: 0 5px;
+  font-size: 10px;
+}
+
+/* Custom Global Theme-Aware Tooltip */
+.tabula-tooltip-trigger {
+  display: inline-flex;
+  align-items: center;
+}
+
+.tabula-tooltip {
+  position: fixed;
+  z-index: 3000;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: min(280px, calc(100vw - 24px));
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong, var(--border));
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: -0.005em;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14), 0 1px 2px rgba(0, 0, 0, 0.06);
+  animation: tabulaTipIn 110ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity;
+}
+
+[data-theme='dark'] .tabula-tooltip {
+  background: var(--surface-2);
+  border-color: var(--border-strong, var(--border));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+.tabula-tooltip.is-top {
+  transform: translate(-50%, -100%);
+}
+
+.tabula-tooltip.is-bottom {
+  transform: translate(-50%, 0);
+}
+
+.tabula-tooltip.is-left {
+  transform: translate(-100%, -50%);
+}
+
+.tabula-tooltip.is-right {
+  transform: translate(0, -50%);
+}
+
+.tabula-tooltip-text {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.tabula-tooltip-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+[data-theme='dark'] .tabula-tooltip-kbd {
+  background: var(--surface);
+}
+
+@keyframes tabulaTipIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

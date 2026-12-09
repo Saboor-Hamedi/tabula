@@ -5,6 +5,7 @@ interface ShortcutActions {
   toggleSidebar?: () => void
   togglePanel?: () => void
   openSettings?: () => void
+  newChat?: () => void
 }
 
 /** Global power shortcuts that stay out of the way while typing. */
@@ -13,6 +14,7 @@ export function useKeyboardShortcuts({
   toggleSidebar,
   togglePanel,
   openSettings,
+  newChat,
 }: ShortcutActions): void {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -36,8 +38,15 @@ export function useKeyboardShortcuts({
         return
       }
 
+      // Toggle right Studio / Inspector sidebar: Ctrl + Shift + B or Cmd + Shift + B
+      if (event.shiftKey && event.key.toLowerCase() === 'b' && togglePanel) {
+        event.preventDefault()
+        togglePanel()
+        return
+      }
+
       // Toggle left dataset sidebar: Ctrl + B or Cmd + B
-      if (event.key.toLowerCase() === 'b' && toggleSidebar) {
+      if (!event.shiftKey && event.key.toLowerCase() === 'b' && toggleSidebar) {
         event.preventDefault()
         toggleSidebar()
         return
@@ -50,12 +59,45 @@ export function useKeyboardShortcuts({
         return
       }
 
-      // Focus composer: Ctrl + K or Cmd + K
-      if (event.key.toLowerCase() === 'k') {
+      // Focus responses pane for keyboard arrow scrolling: Ctrl + Shift + L or Cmd + Shift + L
+      if (event.shiftKey && event.key.toLowerCase() === 'l') {
+        const transcript = document.querySelector<HTMLElement>('.chat-scroll')
+        if (!transcript) return
+        event.preventDefault()
+        transcript.focus({ preventScroll: true })
+        return
+      }
+
+      // Focus composer: Ctrl + L or Cmd + L
+      if (!event.shiftKey && event.key.toLowerCase() === 'l') {
         const composer = document.querySelector<HTMLTextAreaElement>('.composer-textarea')
         if (!composer) return
         event.preventDefault()
         composer.focus()
+        const end = composer.value.length
+        try {
+          composer.setSelectionRange(end, end)
+        } catch {
+          // ignore if selection range unsupported
+        }
+        return
+      }
+
+      // Quick new session: Ctrl + Shift + O or Cmd + Shift + O (focuses composer ready to type)
+      if (event.shiftKey && event.key.toLowerCase() === 'o' && newChat) {
+        event.preventDefault()
+        newChat()
+        window.requestAnimationFrame(() => {
+          const composer = document.querySelector<HTMLTextAreaElement>('.composer-textarea')
+          if (!composer) return
+          composer.focus()
+          const end = composer.value.length
+          try {
+            composer.setSelectionRange(end, end)
+          } catch {
+            // ignore
+          }
+        })
         return
       }
 
@@ -66,7 +108,7 @@ export function useKeyboardShortcuts({
       }
     }
 
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [exportTranscript, toggleSidebar, togglePanel, openSettings])
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
+  }, [exportTranscript, toggleSidebar, togglePanel, openSettings, newChat])
 }

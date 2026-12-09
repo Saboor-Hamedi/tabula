@@ -170,7 +170,13 @@ export function Panel() {
         </div>
       ) : null}
 
-      <div className="chat-scroll" ref={scrollRef} onScroll={handleScroll}>
+      <div
+        className="chat-scroll"
+        ref={scrollRef}
+        onScroll={handleScroll}
+        tabIndex={-1}
+        aria-label="Conversation responses"
+      >
         <div className="chat-column">
           {isCenteredWelcome ? null : isEmpty ? (
             <Welcome />

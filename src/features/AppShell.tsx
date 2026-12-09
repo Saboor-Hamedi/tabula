@@ -16,6 +16,7 @@ import { useKeyboardShortcuts } from './common/useKeyboardShortcuts'
 import { useServiceWorkerUpdate } from './common/useServiceWorkerUpdate'
 import { CommandPalette } from './common/CommandPalette'
 import { ConfirmModal } from './common/ConfirmModal'
+import { ShortcutModal } from './common/ShortcutModal'
 import { ErrorBoundary } from './common/ErrorBoundary'
 import { Header } from './header/Header'
 import { ResizeHandle } from './layout/ResizeHandle'
@@ -90,12 +91,14 @@ export function AppShell() {
     closeSpreadsheet,
     uploadFiles,
     sendMessage,
+    newChat,
   } = useSessionActions()
   const sidebarOverlay = useMediaQuery(SIDEBAR_OVERLAY_QUERY)
   const panelOverlay = useMediaQuery(PANEL_OVERLAY_QUERY)
   const [mobilePane, setMobilePane] = useState<'sources' | 'chat' | 'studio'>('chat')
   const [shellDraggingFiles, setShellDraggingFiles] = useState(false)
   const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false)
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const shellDragDepthRef = useRef(0)
   const consumedSampleRef = useRef<string | null>(null)
 
@@ -130,13 +133,26 @@ export function AppShell() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      const mod = event.metaKey || event.ctrlKey
+      if (!mod) return
+      if (event.key.toLowerCase() === 'k') {
         event.preventDefault()
+        event.stopPropagation()
+        setShortcutsOpen(false)
         setCmdPaletteOpen((prev) => !prev)
+        return
+      }
+      const isQuestionOrSlash =
+        event.key === '?' || event.key === '/' || event.code === 'Slash'
+      if (isQuestionOrSlash) {
+        event.preventDefault()
+        event.stopPropagation()
+        setCmdPaletteOpen(false)
+        setShortcutsOpen((prev) => !prev)
       }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [])
 
   const hasOsFiles = (event: DragEvent<HTMLDivElement>): boolean => {
@@ -196,6 +212,7 @@ export function AppShell() {
     toggleSidebar,
     togglePanel: () => (panelOpen ? closePanel() : openPanel('notes')),
     openSettings,
+    newChat,
   })
   const { updateReady, applyUpdate } = useServiceWorkerUpdate()
 
@@ -415,7 +432,12 @@ export function AppShell() {
           </Suspense>
         </ErrorBoundary>
       ) : null}
-      <CommandPalette open={cmdPaletteOpen} onClose={() => setCmdPaletteOpen(false)} />
+      <CommandPalette
+        open={cmdPaletteOpen}
+        onClose={() => setCmdPaletteOpen(false)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
+      />
+      <ShortcutModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       {sheetPicker ? <SheetPicker /> : null}
       <ConfirmModal
         open={clearChatConfirmOpen}
