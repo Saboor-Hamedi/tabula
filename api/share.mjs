@@ -24,6 +24,18 @@ function rememberLocally(payload) {
   memoryStore.set(payload.id, payload)
 }
 
+function buildSupabaseHeaders(key, extra = {}) {
+  const headers = {
+    apikey: key,
+    ...extra,
+  }
+  // Supabase's new `sb_secret_...` / `sb_publishable_...` keys are opaque API keys,
+  // not JWTs — sending them in `Authorization: Bearer` makes PostgREST reject them.
+  if (!key.startsWith('sb_')) {
+    headers.Authorization = `Bearer ${key}`
+  }
+  return headers
+}
 function getSupabaseConfig() {
   const url = (process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '').replace(/\/+$/, '')
   const key =
@@ -47,7 +59,7 @@ async function readJsonBody(req) {
     let raw = ''
     req.on('data', (chunk) => {
       raw += chunk
-      if (raw.length > 512_000) resolve(null)
+      if (raw.length > 4_000_000) resolve(null)
     })
     req.on('end', () => {
       try {
@@ -83,7 +95,7 @@ export default async function handler(req, res) {
       datasetName: typeof body.datasetName === 'string' ? body.datasetName.slice(0, 140) : null,
       content,
       images: Array.isArray(body.images)
-        ? body.images.filter((i) => typeof i === 'string' && i.length < 250_000).slice(0, MAX_IMAGES)
+        ? body.images.filter((i) => typeof i === 'string' && i.length < 1_200_000).slice(0, MAX_IMAGES)
         : [],
       createdAt: typeof body.createdAt === 'number' ? body.createdAt : Date.now(),
       passwordHash: typeof body.passwordHash === 'string' ? body.passwordHash.slice(0, 128) : null,
@@ -96,12 +108,10 @@ export default async function handler(req, res) {
       try {
         const response = await fetch(`${sb.url}/rest/v1/shared_reports`, {
           method: 'POST',
-          headers: {
-            apikey: sb.key,
-            Authorization: `Bearer ${sb.key}`,
+          headers: buildSupabaseHeaders(sb.key, {
             'Content-Type': 'application/json',
             Prefer: 'resolution=merge-duplicates,return=minimal',
-          },
+          }),
           body: JSON.stringify({
             id: payload.id,
             title: payload.title,
@@ -140,11 +150,9 @@ export default async function handler(req, res) {
           `&id=eq.${encodeURIComponent(id)}` +
           `&limit=1`
         const response = await fetch(endpoint, {
-          headers: {
-            apikey: sb.key,
-            Authorization: `Bearer ${sb.key}`,
+          headers: buildSupabaseHeaders(sb.key, {
             Accept: 'application/json',
-          },
+          }),
         })
         if (response.ok) {
           const rows = await response.json()

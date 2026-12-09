@@ -1,8 +1,11 @@
 import { useRef, useState, type DragEvent } from 'react'
 import logoUrl from '../../../../assets/logo.png'
 import { ACCEPTED_EXTENSIONS } from '../../../../core/constants'
-import { buildSampleDatasetFile, type SampleDatasetDef } from '../../../../core/data/sampleDatasets'
+import { type SampleDatasetDef } from '../../../../core/data/sampleDatasets'
+import { useRouter } from '../../../../core/router'
+import { userPath } from '../../../../core/router/paths'
 import { setPendingUploadFiles } from '../../../../core/utils/pendingFileHandoff'
+import { useUserSlug } from '../../../auth/useProfile'
 import {
   ActivityIcon,
   ArrowRightIcon,
@@ -125,6 +128,8 @@ export interface HeroWorkbenchPreviewProps {
 }
 
 export function HeroWorkbenchPreview({ onLaunchWorkspace }: HeroWorkbenchPreviewProps) {
+  const { navigate } = useRouter()
+  const userSlug = useUserSlug()
   const [activeId, setActiveId] = useState<WorkbenchScenario['id']>('margin')
   const [dragging, setDragging] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -146,8 +151,10 @@ export function HeroWorkbenchPreview({ onLaunchWorkspace }: HeroWorkbenchPreview
   }
 
   const handleOpenScenario = () => {
-    const sampleFile = buildSampleDatasetFile(scenario.sampleId)
-    launchWithFiles([sampleFile])
+    const base = userPath('/workspace', userSlug)
+    navigate(
+      `${base}?sample=${encodeURIComponent(scenario.sampleId)}&prompt=${encodeURIComponent(scenario.prompt)}`,
+    )
   }
 
   return (

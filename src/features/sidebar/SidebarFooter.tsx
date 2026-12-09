@@ -76,6 +76,18 @@ export function SidebarFooter({
       profile?.tier === 'enterprise',
   )
   const tierText = isAdmin ? 'Admin' : isPaidTier ? 'Pro' : 'Free'
+  const showInlineQuota =
+    !compact &&
+    Boolean(usage) &&
+    !isPaidTier &&
+    !isAdmin &&
+    usage!.monthlyLimit !== null &&
+    usage!.monthlyLimit > 0
+  const quotaPct = showInlineQuota
+    ? Math.min(100, Math.round((usage!.usedTokens / usage!.monthlyLimit!) * 100))
+    : 0
+  const quotaTone =
+    usage?.trialExpired || quotaPct >= 95 ? 'is-danger' : quotaPct >= 80 ? 'is-warn' : ''
 
   return (
     <div className={`sidebar-footer ${compact ? 'is-compact-rail' : ''}`} ref={menuRef}>
@@ -205,71 +217,109 @@ export function SidebarFooter({
         </div>
       ) : null}
 
-      {user ? (
-        <div className={`sidebar-account-bar ${menuOpen ? 'is-active' : ''}`}>
-          <button
-            type="button"
-            className="sidebar-account-trigger"
-            onClick={() => setMenuOpen(!menuOpen)}
-            title={`${displayName} (${user.email})`}
-            aria-label={`Account menu for ${displayName}`}
-            aria-expanded={menuOpen}
+      <div className={`sidebar-footer-card ${showInlineQuota ? 'has-quota' : ''}`}>
+        {showInlineQuota ? (
+          <div
+            className={`sidebar-usage-strip ${quotaTone}`}
+            title={`${usage!.usedTokens.toLocaleString()} / ${usage!.monthlyLimit!.toLocaleString()} tokens used`}
           >
-            <span className="sidebar-account-avatar">
-              {avatarUrl ? (
-                <img src={avatarUrl} alt={displayName} className="sidebar-account-avatar-img" />
-              ) : (
-                initial
-              )}
-            </span>
-            {!compact ? (
-              <>
-                <span className="sidebar-account-name">{displayName}</span>
-                {tierResolved ? (
-                  <span className={`account-menu-tier-pill ${isPaidTier ? 'is-pro' : 'is-free'}`}>
-                    {tierText}
-                  </span>
-                ) : null}
-              </>
-            ) : null}
-          </button>
+            <div className="sidebar-usage-strip-row">
+              <span className="sidebar-usage-strip-label">
+                {usage!.trialExpired
+                  ? 'Free trial ended'
+                  : `${Math.max(0, 100 - quotaPct)}% free quota left`}
+              </span>
+              <button
+                type="button"
+                className="sidebar-usage-strip-upgrade"
+                onClick={() =>
+                  openPricingModal(
+                    usage!.isGuest
+                      ? 'guest-limit'
+                      : usage!.trialExpired
+                        ? 'trial-expired'
+                        : 'upgrade',
+                  )
+                }
+              >
+                {usage!.isGuest ? 'Sign up' : 'Upgrade'}
+              </button>
+            </div>
+            <div className="sidebar-usage-strip-track" aria-hidden="true">
+              <div
+                className={`sidebar-usage-strip-fill ${quotaTone}`}
+                style={{ width: `${quotaPct}%` }}
+              />
+            </div>
+          </div>
+        ) : null}
 
-          {!compact && isAdmin && onOpenSettings ? (
+        {user ? (
+          <div className={`sidebar-account-bar ${menuOpen ? 'is-active' : ''}`}>
             <button
               type="button"
-              className="sidebar-settings-inline-btn"
-              onClick={(e) => {
-                e.stopPropagation()
-                setMenuOpen(false)
-                onOpenSettings()
-              }}
-              title="Admin Settings"
-              aria-label="Open admin settings"
+              className="sidebar-account-trigger"
+              onClick={() => setMenuOpen(!menuOpen)}
+              title={`${displayName} (${user.email})`}
+              aria-label={`Account menu for ${displayName}`}
+              aria-expanded={menuOpen}
             >
-              <SettingsIcon size={14} />
+              <span className="sidebar-account-avatar">
+                {avatarUrl ? (
+                  <img src={avatarUrl} alt={displayName} className="sidebar-account-avatar-img" />
+                ) : (
+                  initial
+                )}
+              </span>
+              {!compact ? (
+                <>
+                  <span className="sidebar-account-name">{displayName}</span>
+                  {tierResolved ? (
+                    <span className={`account-menu-tier-pill ${isPaidTier ? 'is-pro' : 'is-free'}`}>
+                      {tierText}
+                    </span>
+                  ) : null}
+                </>
+              ) : null}
             </button>
-          ) : null}
-        </div>
-      ) : (
-        <div className="sidebar-account-bar">
-          <button
-            type="button"
-            className="sidebar-account-trigger"
-            onClick={() => navigate(ROUTES.signIn)}
-            title="Sign in or create a free account"
-          >
-            <span className="sidebar-account-avatar">
-              <UserIcon size={12} />
-            </span>
-            {!compact ? (
-              <>
-                <span className="sidebar-account-name">Sign in</span>
-                <span className="account-menu-tier-pill is-free">Free</span>
-              </>
+
+            {!compact && isAdmin && onOpenSettings ? (
+              <button
+                type="button"
+                className="sidebar-settings-inline-btn"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setMenuOpen(false)
+                  onOpenSettings()
+                }}
+                title="Admin Settings"
+                aria-label="Open admin settings"
+              >
+                <SettingsIcon size={14} />
+              </button>
             ) : null}
-          </button>
-        </div>
-      )}
+          </div>
+        ) : (
+          <div className="sidebar-account-bar">
+            <button
+              type="button"
+              className="sidebar-account-trigger"
+              onClick={() => navigate(ROUTES.signIn)}
+              title="Sign in or create a free account"
+            >
+              <span className="sidebar-account-avatar">
+                <UserIcon size={12} />
+              </span>
+              {!compact ? (
+                <>
+                  <span className="sidebar-account-name">Sign in</span>
+                  <span className="account-menu-tier-pill is-free">Free</span>
+                </>
+              ) : null}
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   )
 }

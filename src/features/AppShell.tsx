@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import { useRouter } from '../core/router'
+import { buildSampleDatasetFile, SAMPLE_DATASETS } from '../core/data/sampleDatasets'
 import { refreshUsage } from '../core/supabase/usage'
 import {
   getPanelWidth,
@@ -96,6 +97,36 @@ export function AppShell() {
   const [shellDraggingFiles, setShellDraggingFiles] = useState(false)
   const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false)
   const shellDragDepthRef = useRef(0)
+  const consumedSampleRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    const rawSample = query.get('sample')?.trim().toLowerCase()
+    if (!rawSample || consumedSampleRef.current === rawSample) return
+    const sample =
+      SAMPLE_DATASETS.find((item) => item.id === rawSample) ??
+      SAMPLE_DATASETS.find((item) => item.id.startsWith(rawSample))
+    if (!sample) return
+
+    consumedSampleRef.current = rawSample
+    const rawPrompt = query.get('prompt')?.trim() || ''
+
+    // Clean ?sample= / ?prompt= from URL immediately so refresh does not re-import
+    try {
+      const nextUrl = new URL(window.location.href)
+      nextUrl.searchParams.delete('sample')
+      nextUrl.searchParams.delete('prompt')
+      window.history.replaceState(null, '', `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`)
+    } catch {
+      // ignore history errors
+    }
+
+    const file = buildSampleDatasetFile(sample.id)
+    void uploadFiles([file]).then(() => {
+      if (rawPrompt) {
+        void sendMessage(rawPrompt)
+      }
+    })
+  }, [query, uploadFiles, sendMessage])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

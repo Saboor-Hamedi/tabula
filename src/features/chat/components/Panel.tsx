@@ -176,23 +176,37 @@ export function Panel() {
             <Welcome />
           ) : (
             <>
-              {messages.map((message, index) => (
-                <Bubble
-                  key={message.id}
-                  message={message}
-                  streaming={
-                    streamingHere && index === messages.length - 1 && message.role === 'assistant'
+              {messages.map((message, index) => {
+                let retryPrompt: string | null = null
+                if (message.role === 'assistant' && message.error) {
+                  for (let i = index - 1; i >= 0; i--) {
+                    const prev = messages[i]
+                    if (prev.role === 'user' && typeof prev.content === 'string' && prev.content.trim()) {
+                      retryPrompt = prev.content.trim()
+                      break
+                    }
                   }
-                  activity={activity}
-                  liveTraces={
-                    streamingHere && index === messages.length - 1 && message.role === 'assistant'
-                      ? traces
-                      : undefined
-                  }
-                  busy={isStreaming}
-                  datasetName={activeSession?.primaryTable ?? activeSession?.fileName ?? null}
-                />
-              ))}
+                }
+                return (
+                  <Bubble
+                    key={message.id}
+                    message={message}
+                    streaming={
+                      streamingHere && index === messages.length - 1 && message.role === 'assistant'
+                    }
+                    isLatest={index === messages.length - 1}
+                    retryPrompt={retryPrompt}
+                    activity={activity}
+                    liveTraces={
+                      streamingHere && index === messages.length - 1 && message.role === 'assistant'
+                        ? traces
+                        : undefined
+                    }
+                    busy={isStreaming}
+                    datasetName={activeSession?.primaryTable ?? activeSession?.fileName ?? null}
+                  />
+                )
+              })}
             </>
           )}
         </div>

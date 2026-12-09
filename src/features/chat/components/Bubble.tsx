@@ -8,7 +8,11 @@ import { GlobalActionsDropdown } from '../../common/GlobalActionsDropdown'
 import { FigureLightbox } from '../../common/FigureLightbox'
 import { useIsAdmin } from '../../auth/useProfile'
 import { Composer, Publish } from '../../posts'
-import { createShareableReport, deriveReportTitle } from '../../../core/share/sharedReports'
+import {
+  createShareableReport,
+  deriveReportTitle,
+  formatExecutiveBrief,
+} from '../../../core/share/sharedReports'
 import { useSessionActions } from '../../SessionProvider'
 import { copyRichAnswer } from '../lib/copyAnswer'
 import { Renderer } from './Renderer'
@@ -25,12 +29,46 @@ import { Suggestions } from './Suggestions'
 export interface MessageBubbleProps {
   message: ChatMessage
   streaming: boolean
+  isLatest?: boolean
+  /** Previous user prompt to re-run when an assistant response errored. */
+  retryPrompt?: string | null
   activity: string | null
   liveTraces?: ToolTraceEntry[]
   /** Disabled while another turn is running. */
   busy: boolean
   /** The dataset this answer came from, shown on the published page. */
   datasetName?: string | null
+}
+
+function deriveFallbackFollowUps(content: string, datasetName: string | null): string[] {
+  const lower = content.toLowerCase()
+  const hasFinancials = /\b(revenue|margin|profit|cost|sales|aov|churn|ltv|cac|budget)\b/.test(lower)
+  const hasTrends = /\b(trend|growth|month|quarter|week|year|yoy|mom|forecast)\b/.test(lower)
+  const hasTable = /\|.+\|\n\|[-:\s|]+\|/.test(content)
+
+  if (datasetName) {
+    const picks: string[] = []
+    if (hasFinancials) {
+      picks.push('Which segments or items are dragging down performance the most?')
+    } else {
+      picks.push('Spot the top anomalies, outliers, and data quality gaps')
+    }
+    if (hasTrends) {
+      picks.push('Forecast the next period and highlight the biggest inflection points')
+    } else if (hasTable) {
+      picks.push('Visualize the top breakdown in a clean chart')
+    } else {
+      picks.push('Break this down by category with exact numbers and share of total')
+    }
+    picks.push('Turn this into a concise 5-bullet executive brief with action items')
+    return picks
+  }
+
+  return [
+    'Turn this into a concise executive summary with next steps',
+    'Compare the top options side by side in a table',
+    'What are the biggest risks or blind spots to watch?',
+  ]
 }
 
 function formatTraceStepLabel(trace: ToolTraceEntry): string {
@@ -71,6 +109,8 @@ function formatTraceStepLabel(trace: ToolTraceEntry): string {
 export const Bubble = memo(function Bubble({
   message,
   streaming,
+  isLatest = false,
+  retryPrompt = null,
   activity,
   liveTraces,
   busy,
@@ -80,6 +120,7 @@ export const Bubble = memo(function Bubble({
   const isAdmin = useIsAdmin()
   const [composing, setComposing] = useState(false)
   const [linkCopied, setLinkCopied] = useState(false)
+  const [briefCopied, setBriefCopied] = useState(false)
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const cachedShareRef = useRef<{ content: string; title: string; url: string } | null>(null)
@@ -153,6 +194,23 @@ export const Bubble = memo(function Bubble({
       // Clipboard unavailable
     }
   }, [ensureShareLink])
+
+  const handleCopyExecutiveBrief = useCallback(async () => {
+    try {
+      const { title, url } = await ensureShareLink()
+      const brief = formatExecutiveBrief({
+        title,
+        datasetName,
+        content,
+        url,
+      })
+      await navigator.clipboard.writeText(brief)
+      setBriefCopied(true)
+      window.setTimeout(() => setBriefCopied(false), 1800)
+    } catch {
+      // Clipboard unavailable
+    }
+  }, [content, datasetName, ensureShareLink])
 
   const handleNativeShare = useCallback(async () => {
     if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') return
@@ -247,6 +305,15 @@ export const Bubble = memo(function Bubble({
         void handleCopyShareLink()
       },
     },
+    {
+      key: 'copy-brief',
+      label: briefCopied ? 'Brief copied' : 'Copy executive brief',
+      hint: 'Slack / Email',
+      icon: briefCopied ? <CheckIcon size={12} /> : <CopyIcon size={12} />,
+      onSelect: () => {
+        void handleCopyExecutiveBrief()
+      },
+    },
     ...(canNativeShare
       ? [
           {
@@ -319,6 +386,33 @@ export const Bubble = memo(function Bubble({
         onClose={() => setLightboxIndex(null)}
       />
 
+      {!streaming && message.error && retryPrompt ? (
+        <div className="message-retry-row">
+          <button
+            type="button"
+            className="btn btn-small message-retry-btn"
+            disabled={busy}
+            onClick={() => void sendMessage(retryPrompt)}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              width="13"
+              height="13"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M2.5 8a5.5 5.5 0 1 1 1.4 3.7" />
+              <polyline points="2.5 13 2.5 9.5 6 9.5" />
+            </svg>
+            <span>Retry question</span>
+          </button>
+        </div>
+      ) : null}
+
       {!streaming && message.upgradeReason ? (
         <div className="message-upgrade-cta">
           <button
@@ -379,8 +473,8 @@ export const Bubble = memo(function Bubble({
                       aria-expanded={open}
                       aria-haspopup="menu"
                     >
-                      {linkCopied ? <CheckIcon size={13} /> : <ShareIcon size={13} />}
-                      <span>{linkCopied ? 'Copied' : 'Share'}</span>
+                      {linkCopied || briefCopied ? <CheckIcon size={13} /> : <ShareIcon size={13} />}
+                      <span>{briefCopied ? 'Brief copied' : linkCopied ? 'Copied' : 'Share'}</span>
                     </button>
                   )}
                 />
@@ -399,7 +493,13 @@ export const Bubble = memo(function Bubble({
 
       {!streaming && !message.error ? (
         <Suggestions
-          items={message.suggestions ?? []}
+          items={
+            (message.suggestions?.length ?? 0) > 0
+              ? message.suggestions!
+              : isLatest && !message.suggestionsPending && content.trim().length > 120
+                ? deriveFallbackFollowUps(content, datasetName)
+                : []
+          }
           pending={message.suggestionsPending}
           disabled={busy}
           onPick={(question) => void sendMessage(question)}

@@ -1731,3 +1731,223 @@
     transform: translateY(0);
   }
 }
+
+/* Unified seamless sidebar footer card (quota strip + account / guest sign-in aligned) */
+.sidebar-footer-card {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.sidebar-footer-card.has-quota {
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.sidebar-footer-card.has-quota .sidebar-account-bar {
+  border: 0;
+  border-top: 1px solid var(--border-subtle, var(--border));
+  border-radius: 0;
+  background: transparent;
+  padding: 2px 6px;
+}
+
+.sidebar-footer-card.has-quota .sidebar-account-bar:hover,
+.sidebar-footer-card.has-quota .sidebar-account-bar.is-active {
+  background: var(--surface-hover);
+}
+
+.sidebar-account-trigger {
+  padding: 0 4px;
+}
+
+.sidebar-account-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-account-trigger .account-menu-tier-pill {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.sidebar-usage-strip {
+  padding: 8px 10px 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+}
+
+.sidebar-usage-strip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+.sidebar-usage-strip-label {
+  color: var(--text-secondary);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-usage-strip.is-danger .sidebar-usage-strip-label {
+  color: var(--danger, #dc2626);
+}
+
+.sidebar-usage-strip-upgrade {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.sidebar-usage-strip-upgrade:hover {
+  text-decoration: underline;
+}
+
+.sidebar-usage-strip-track {
+  height: 3.5px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.sidebar-usage-strip-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 240ms ease;
+}
+
+.sidebar-usage-strip-fill.is-warn {
+  background: #d97706;
+}
+
+.sidebar-usage-strip-fill.is-danger {
+  background: var(--danger, #dc2626);
+}
+
+/* Theme-harmonized Studio Notes & Centered Viewport Expanded Modal */
+.sticky-note-card,
+.note-modal-dialog {
+  --note-tint: #eab308;
+  background: color-mix(in srgb, var(--note-tint) 13%, var(--surface)) !important;
+  color: var(--text) !important;
+  border: 1px solid color-mix(in srgb, var(--note-tint) 28%, var(--border)) !important;
+}
+
+[data-theme='dark'] .sticky-note-card,
+[data-theme='dark'] .note-modal-dialog {
+  background: color-mix(in srgb, var(--note-tint) 14%, var(--surface-2)) !important;
+  border-color: color-mix(in srgb, var(--note-tint) 26%, var(--border)) !important;
+}
+
+.sticky-note-card[data-note-tone='butter'],
+.note-modal-dialog[data-note-tone='butter'] {
+  --note-tint: #eab308;
+}
+
+.sticky-note-card[data-note-tone='mint'],
+.note-modal-dialog[data-note-tone='mint'] {
+  --note-tint: #10b981;
+}
+
+.sticky-note-card[data-note-tone='sky'],
+.note-modal-dialog[data-note-tone='sky'] {
+  --note-tint: #0ea5e9;
+}
+
+.sticky-note-card[data-note-tone='blush'],
+.note-modal-dialog[data-note-tone='blush'] {
+  --note-tint: #f43f5e;
+}
+
+.sticky-note-card[data-note-tone='lilac'],
+.note-modal-dialog[data-note-tone='lilac'] {
+  --note-tint: #8b5cf6;
+}
+
+.sticky-note-card[data-note-tone='peach'],
+.note-modal-dialog[data-note-tone='peach'] {
+  --note-tint: #f97316;
+}
+
+.sticky-note-word-pill {
+  background: color-mix(in srgb, var(--note-tint) 18%, transparent);
+  color: var(--text-secondary);
+}
+
+.note-modal-backdrop {
+  position: fixed !important;
+  inset: 0 !important;
+  z-index: 2200 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 24px !important;
+  background: rgba(12, 14, 18, 0.42) !important;
+  backdrop-filter: blur(4px);
+}
+
+.note-modal-dialog {
+  width: min(640px, 100%) !important;
+  min-height: 360px !important;
+  max-height: 82vh !important;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28) !important;
+}
+
+.note-modal-header {
+  border-bottom: 1px solid color-mix(in srgb, var(--note-tint) 22%, var(--border)) !important;
+}
+
+.note-modal-tone-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--note-tint) 30%, var(--border));
+  background: color-mix(in srgb, var(--note-tint) 14%, transparent);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.note-modal-tone-btn:hover {
+  background: color-mix(in srgb, var(--note-tint) 24%, transparent);
+}
+
+.note-modal-close-btn {
+  background: color-mix(in srgb, var(--text) 8%, transparent) !important;
+  color: var(--text) !important;
+}
+
+.note-modal-close-btn:hover {
+  background: color-mix(in srgb, var(--text) 16%, transparent) !important;
+}
+
+/* 1-click Retry button on errored assistant responses */
+.message-retry-row {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.message-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

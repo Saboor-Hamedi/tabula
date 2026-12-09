@@ -243,3 +243,87 @@ export async function createShareableReport(input: {
 
   return { id, url, hasPassword: Boolean(passwordHash) }
 }
+
+export function getPublicAppOrigin(): string {
+  return (
+    (import.meta.env?.VITE_PUBLIC_APP_URL as string | undefined)?.trim() ||
+    'https://www.luminatabula.com'
+  ).replace(/\/+$/, '')
+}
+
+export function getPublicShareUrl(id: string): string {
+  return `${getPublicAppOrigin()}/share/${encodeURIComponent(id)}`
+}
+
+/**
+ * Formats an assistant report into a concise, Slack/Email-ready executive brief
+ * (strips raw code fences, Mermaid blocks, and wide markdown tables).
+ */
+export function formatExecutiveBrief(input: {
+  title: string
+  datasetName?: string | null
+  content: string
+  url?: string
+}): string {
+  const withoutBlocks = input.content
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/!\[[^\]]*]\([^)]*\)/g, '')
+
+  const rawLines = withoutBlocks
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => {
+      if (!line) return false
+      // Skip raw markdown table rows and horizontal rules
+      if (/^\|.*\|$/.test(line)) return false
+      if (/^[-*_]{3,}$/.test(line)) return false
+      return true
+    })
+
+  const bullets: string[] = []
+  const paragraphs: string[] = []
+
+  for (const line of rawLines) {
+    if (/^#{1,6}\s+/.test(line)) continue
+    const clean = line
+      .replace(/\[([^\]]+)]\([^)]*\)/g, '$1')
+      .replace(/\*\*(.+?)\*\*/g, '$1')
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/^>\s*/, '')
+      .trim()
+    if (!clean || clean.length < 12) continue
+
+    if (/^[-*•]\s+/.test(clean) || /^\d+\.\s+/.test(clean)) {
+      const item = clean.replace(/^([-*•]|\d+\.)\s+/, '').trim()
+      if (item && bullets.length < 5) bullets.push(`• ${item}`)
+    } else if (paragraphs.length < 2) {
+      paragraphs.push(clean)
+    }
+  }
+
+  const lines: string[] = [input.title.trim() || 'Executive Analysis Report']
+  if (input.datasetName) {
+    lines.push(`Source: ${input.datasetName}`)
+  }
+  lines.push('')
+
+  if (paragraphs.length > 0) {
+    lines.push(paragraphs[0].slice(0, 320))
+    lines.push('')
+  }
+
+  if (bullets.length > 0) {
+    lines.push('Key Takeaways:')
+    lines.push(...bullets)
+    lines.push('')
+  } else if (paragraphs.length > 1) {
+    lines.push(paragraphs[1].slice(0, 320))
+    lines.push('')
+  }
+
+  if (input.url) {
+    lines.push(`Full interactive report: ${input.url}`)
+  }
+
+  return lines.join('\n').trim()
+}

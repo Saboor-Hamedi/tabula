@@ -1588,3 +1588,28 @@ create policy "Admins can delete post media"
   for delete
   to authenticated
   using (bucket_id = 'post-media' and public.is_admin());
+
+
+-- ==============================================================================
+-- 14. Shareable Executive Reports (`/share/:id` + `/api/share` + `/api/share-og`)
+-- ==============================================================================
+create table if not exists public.shared_reports (
+  id text primary key,
+  title text not null,
+  dataset_name text,
+  content text not null,
+  images jsonb not null default '[]'::jsonb,
+  password_hash text,
+  created_at timestamptz not null default timezone('utc'::text, now()),
+  constraint shared_reports_id_length check (char_length(id) between 4 and 32),
+  constraint shared_reports_title_length check (char_length(title) between 1 and 140)
+);
+
+alter table public.shared_reports enable row level security;
+
+-- Intentionally no anon/authenticated policies:
+-- Reports are only read/written server-side via SUPABASE_SERVICE_ROLE_KEY in
+-- `/api/share` and `/api/share-og` so links stay strictly unlisted and cannot be
+-- enumerated from the browser.
+
+notify pgrst, 'reload schema';

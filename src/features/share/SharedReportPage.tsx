@@ -3,11 +3,13 @@ import logoUrl from '../../assets/logo.png'
 import { Link, useParams } from '../../core/router'
 import { ROUTES } from '../../core/router/paths'
 import {
+  formatExecutiveBrief,
+  getPublicShareUrl,
   hashReportPasscode,
   loadSharedReportAsync,
   type SharedReportPayload,
 } from '../../core/share/sharedReports'
-import { ArrowRightIcon, LockIcon, PrintIcon, ShareIcon } from '../common/Icons'
+import { ArrowRightIcon, CheckIcon, CopyIcon, LockIcon, PrintIcon, ShareIcon } from '../common/Icons'
 import { Renderer } from '../chat/components/Renderer'
 
 /**
@@ -24,6 +26,8 @@ export function SharedReportPage() {
   const [unlocked, setUnlocked] = useState(false)
   const [passcode, setPasscode] = useState('')
   const [passError, setPassError] = useState<string | null>(null)
+  const [shareCopied, setShareCopied] = useState(false)
+  const [briefCopied, setBriefCopied] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -45,11 +49,7 @@ export function SharedReportPage() {
         const desc =
           plainExcerpt ||
           `Interactive data analysis report (${loaded.datasetName ?? 'Lumina Tabula'}).`
-        const publicOrigin = (
-          (import.meta.env?.VITE_PUBLIC_APP_URL as string | undefined)?.trim() ||
-          'https://www.luminatabula.com'
-        ).replace(/\/+$/, '')
-        const canonicalUrl = `${publicOrigin}/share/${id}`
+        const canonicalUrl = getPublicShareUrl(id)
 
         const setMeta = (selector: string, contentValue: string) => {
           const el = document.querySelector<HTMLMetaElement>(selector)
@@ -144,15 +144,16 @@ export function SharedReportPage() {
     day: 'numeric',
   })
 
+  const canonicalShareUrl = getPublicShareUrl(id)
+
   const handleNativeShare = async () => {
-    const url = window.location.href
     const shareTitle = report?.title || 'Lumina Tabula Report'
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
           title: shareTitle,
           text: `${shareTitle} — Analyzed with Lumina Tabula`,
-          url,
+          url: canonicalShareUrl,
         })
         return
       } catch {
@@ -160,7 +161,26 @@ export function SharedReportPage() {
       }
     }
     try {
-      await navigator.clipboard.writeText(url)
+      await navigator.clipboard.writeText(canonicalShareUrl)
+      setShareCopied(true)
+      window.setTimeout(() => setShareCopied(false), 1800)
+    } catch {
+      // ignore
+    }
+  }
+
+  const handleCopyBrief = async () => {
+    if (!report) return
+    const brief = formatExecutiveBrief({
+      title: report.title,
+      datasetName: report.datasetName,
+      content: report.content,
+      url: canonicalShareUrl,
+    })
+    try {
+      await navigator.clipboard.writeText(brief)
+      setBriefCopied(true)
+      window.setTimeout(() => setBriefCopied(false), 1800)
     } catch {
       // ignore
     }
@@ -179,10 +199,19 @@ export function SharedReportPage() {
             <button
               type="button"
               className="btn btn-ghost btn-small"
+              onClick={() => void handleCopyBrief()}
+              title="Copy concise Slack / Email brief"
+            >
+              {briefCopied ? <CheckIcon size={13} /> : <CopyIcon size={13} />}
+              <span>{briefCopied ? 'Brief copied' : 'Copy brief'}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-small"
               onClick={() => void handleNativeShare()}
             >
-              <ShareIcon size={13} />
-              <span>Share</span>
+              {shareCopied ? <CheckIcon size={13} /> : <ShareIcon size={13} />}
+              <span>{shareCopied ? 'Link copied' : 'Share'}</span>
             </button>
             <button
               type="button"
@@ -213,13 +242,27 @@ export function SharedReportPage() {
         <article className="shared-report-body">
           <Renderer content={report.content} images={report.images} />
         </article>
+
+        <aside className="shared-report-cta-card" aria-label="Try Lumina Tabula">
+          <div className="shared-report-cta-copy">
+            <p className="shared-report-cta-eyebrow">Built with Lumina Tabula</p>
+            <h2 className="shared-report-cta-title">Turn your own CSV or Excel into a report like this</h2>
+            <p className="shared-report-cta-desc">
+              Drop any spreadsheet and get instant charts, SQL/Python metrics, and shareable executive briefs — 100% private in your browser.
+            </p>
+          </div>
+          <Link to={ROUTES.workspace} className="btn btn-primary shared-report-cta-btn">
+            <span>Analyze your data free</span>
+            <ArrowRightIcon size={14} />
+          </Link>
+        </aside>
       </main>
 
       <footer className="shared-report-footer">
         <div className="shared-report-footer-inner">
-          <span>Analyzed with <strong>Lumina Tabula</strong> — Turn your spreadsheets into growth moves.</span>
+          <span>Analyzed with <strong>Lumina Tabula</strong> — Private, on-device spreadsheet intelligence.</span>
           <Link to={ROUTES.workspace} className="shared-report-footer-cta">
-            Try free with your own data →
+            Open workspace →
           </Link>
         </div>
       </footer>

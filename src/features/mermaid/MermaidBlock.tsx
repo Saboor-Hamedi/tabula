@@ -47,6 +47,7 @@ export function MermaidBlock({
   const [editing, setEditing] = useState(false)
   const [copiedCode, setCopiedCode] = useState(false)
   const [imageStatus, setImageStatus] = useState<ImageExportMode | null>(null)
+  const [pngSaved, setPngSaved] = useState(false)
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null)
   const diagramContainerRef = useRef<HTMLDivElement>(null)
 
@@ -115,6 +116,8 @@ export function MermaidBlock({
     if (!container) return
     try {
       await downloadFigureImage(container, `${name}.png`)
+      setPngSaved(true)
+      window.setTimeout(() => setPngSaved(false), 1800)
     } catch {
       // ignore
     }
@@ -146,10 +149,10 @@ export function MermaidBlock({
                 type="button"
                 className="tool-btn"
                 onClick={handleDownloadImage}
-                title="Download as PNG"
+                title="Download 2x Retina PNG"
               >
-                <DownloadIcon size={13} />
-                <span>PNG</span>
+                {pngSaved ? <CheckIcon size={13} /> : <DownloadIcon size={13} />}
+                <span>{pngSaved ? 'Saved' : 'PNG'}</span>
               </button>
               {onEdit ? (
                 <button

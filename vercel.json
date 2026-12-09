@@ -62,6 +62,10 @@
       "destination": "/api/share.mjs"
     },
     {
+      "source": "/api/share-image",
+      "destination": "/api/share-image.mjs"
+    },
+    {
       "source": "/api/check-email",
       "destination": "/api/check-email.mjs"
     },
@@ -75,6 +79,17 @@
         }
       ],
       "destination": "/api/post-og?slug=:slug"
+    },
+    {
+      "source": "/share/:id",
+      "has": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "(?i).*(whatsapp|facebookexternalhit|facebot|instagram|twitterbot|linkedinbot|slackbot|discordbot|telegrambot|pinterest|embedly|vkshare|w3c_validator).*"
+        }
+      ],
+      "destination": "/api/share-og?id=:id"
     },
     {
       "source": "/(.*)",

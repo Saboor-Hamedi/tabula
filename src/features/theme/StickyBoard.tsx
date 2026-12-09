@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { EmptyPlaceholder } from '../common/EmptyPlaceholder';
 import { FileIcon, PlusIcon } from '../common/Icons';
 import { countNoteWords, createNote, MAX_NOTE_WORDS, useBoard } from './board-state';
@@ -95,70 +96,70 @@ export function StickyBoard({
         )}
       </div>
 
-      {/* Bigger Note Modal */}
-      {expandedNote && (
-        <div
-          className="note-modal-backdrop"
-          onClick={() => setExpandedNoteId(null)}
-          role="dialog"
-          aria-modal="true"
-        >
+      {/* Bigger Note Modal — portaled to document.body so it always centers on the full viewport */}
+      {expandedNote &&
+        createPortal(
           <div
-            className="note-modal-dialog"
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              background: NOTE_COLORS[expandedNote.color]?.gradient || NOTE_COLORS.butter.gradient,
-              color: NOTE_COLORS[expandedNote.color]?.text || NOTE_COLORS.butter.text,
-            }}
+            className="note-modal-backdrop"
+            onClick={() => setExpandedNoteId(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Expanded note"
           >
-            <div className="note-modal-header">
-              <div className="note-modal-title-group">
-                <span className="note-modal-wordcount">
-                  {countNoteWords(expandedNote.text)} / {MAX_NOTE_WORDS} words
-                </span>
+            <div
+              className="note-modal-dialog"
+              data-note-tone={expandedNote.color}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="note-modal-header">
+                <div className="note-modal-title-group">
+                  <span className="note-modal-wordcount">
+                    {countNoteWords(expandedNote.text)} / {MAX_NOTE_WORDS} words
+                  </span>
+                </div>
+
+                <div className="note-modal-actions">
+                  <button
+                    type="button"
+                    className="note-modal-tone-btn"
+                    onClick={() => {
+                      const idx = NOTE_COLOR_ORDER.indexOf(expandedNote.color);
+                      const nextColor = NOTE_COLOR_ORDER[(idx + 1) % NOTE_COLOR_ORDER.length];
+                      board.setColor(expandedNote.id, nextColor);
+                    }}
+                    title="Switch note tone"
+                  >
+                    Tone: {NOTE_COLORS[expandedNote.color]?.label || 'Butter'}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="note-modal-close-btn"
+                    onClick={() => setExpandedNoteId(null)}
+                    title="Close note (Esc)"
+                    aria-label="Close note"
+                  >
+                    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                      <line x1="3" y1="3" x2="13" y2="13" />
+                      <line x1="13" y1="3" x2="3" y2="13" />
+                    </svg>
+                  </button>
+                </div>
               </div>
 
-              <div className="note-modal-actions">
-                <button
-                  type="button"
-                  className="note-modal-tone-btn"
-                  onClick={() => {
-                    const idx = NOTE_COLOR_ORDER.indexOf(expandedNote.color);
-                    const nextColor = NOTE_COLOR_ORDER[(idx + 1) % NOTE_COLOR_ORDER.length];
-                    board.setColor(expandedNote.id, nextColor);
-                  }}
-                  title="Switch note tone"
-                >
-                  Tone: {NOTE_COLORS[expandedNote.color]?.label || 'Butter'}
-                </button>
-
-                <button
-                  type="button"
-                  className="note-modal-close-btn"
-                  onClick={() => setExpandedNoteId(null)}
-                  title="Close note (Esc)"
-                  aria-label="Close note"
-                >
-                  <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
-                    <line x1="3" y1="3" x2="13" y2="13" />
-                    <line x1="13" y1="3" x2="3" y2="13" />
-                  </svg>
-                </button>
+              <div className="note-modal-body">
+                <textarea
+                  autoFocus
+                  value={expandedNote.text}
+                  onChange={(e) => board.setText(expandedNote.id, e.target.value)}
+                  placeholder="Capture a detailed finding or working note…"
+                  className="note-modal-textarea"
+                />
               </div>
             </div>
-
-            <div className="note-modal-body">
-              <textarea
-                autoFocus
-                value={expandedNote.text}
-                onChange={(e) => board.setText(expandedNote.id, e.target.value)}
-                placeholder="Capture a detailed finding or working note…"
-                className="note-modal-textarea"
-              />
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </section>
   );
 }

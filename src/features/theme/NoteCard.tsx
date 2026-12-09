@@ -60,10 +60,7 @@ export const NoteCard = memo(function NoteCard({
   return (
     <div
       className={`sticky-note-card ${stateClass}`}
-      style={{
-        background: palette.gradient,
-        color: palette.text,
-      }}
+      data-note-tone={item.color}
       onPointerDownCapture={() => onRaise(item.id)}
     >
       {/* Clean Header: live 200-word counter on left, actions on right (no color dots) */}
