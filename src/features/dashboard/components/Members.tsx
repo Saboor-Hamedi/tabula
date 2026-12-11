@@ -16,12 +16,16 @@ import { Pagination } from '../../common/Pagination'
 import { useAuthUser, useIsAdmin } from '../../auth/useProfile'
 import {
   grantProByEmail,
+  manageLuminaDevice,
   manageMemberAccess,
   revokeEmailGrant,
   type EmailGrantEntry,
+  type LuminaDeviceAdminAction,
   type Member,
   type MemberAdminAction,
+  type MemberProduct,
 } from '../api'
+import { DashEmailCombobox, DashSelect } from './DashSelect'
 
 export interface MembersProps {
   members: Member[]
@@ -74,13 +78,33 @@ const PLAN_LABEL: Record<string, string> = {
 const STATUS_LABEL: Record<string, string> = {
   trialing: 'Trialing',
   active: 'Active',
+  pending: 'Pending',
   past_due: 'Past due',
   canceled: 'Canceled',
+  revoked: 'Revoked',
   unpaid: 'Unpaid',
   incomplete: 'Incomplete',
   suspended: 'Suspended',
   expired: 'Expired',
 }
+
+const PLAN_TIER_OPTIONS = [
+  { value: 'pro' as const, label: 'Pro Analyst (5M tokens)' },
+  { value: 'enterprise' as const, label: 'Enterprise (25M tokens)' },
+]
+
+const PRODUCT_TARGET_OPTIONS = [
+  { value: 'both' as const, label: 'Tabula + Lumina', hint: 'Activates on both apps' },
+  { value: 'lumina' as const, label: 'Lumina Desktop', hint: 'Desktop app only' },
+  { value: 'tabula' as const, label: 'Lumina Tabula', hint: 'Web app only' },
+]
+
+const PRODUCT_FILTER_OPTIONS = [
+  { value: 'all' as const, label: 'All Products' },
+  { value: 'lumina' as const, label: 'Lumina Desktop' },
+  { value: 'tabula' as const, label: 'Lumina Tabula' },
+  { value: 'both' as const, label: 'Both Apps' },
+]
 
 const DURATION_OPTIONS = [
   { days: 30, label: '1 Month (30 days)' },
@@ -108,11 +132,13 @@ export function Members({
   const isAdmin = useIsAdmin()
   const currentUser = useAuthUser()
   const [query, setQuery] = useState('')
+  const [productFilter, setProductFilter] = useState<'all' | MemberProduct>('all')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
 
   // Grant Pro by Email form state
   const [grantEmail, setGrantEmail] = useState('')
+  const [grantProduct, setGrantProduct] = useState<MemberProduct>('both')
   const [grantTier, setGrantTier] = useState<'pro' | 'enterprise'>('pro')
   const [grantDays, setGrantDays] = useState<number>(30)
   const [grantTokens, setGrantTokens] = useState<number>(5_000_000)
@@ -164,6 +190,9 @@ export function Members({
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !modalBusy) {
+        if (document.querySelector('.dash-select-menu')) return
+        event.preventDefault()
+        event.stopPropagation()
         setSelectedMemberId(null)
       }
     }
@@ -177,23 +206,31 @@ export function Members({
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase()
-    if (!term) return members
-    return members.filter((member) =>
-      [
+    return members.filter((member) => {
+      if (productFilter === 'lumina' && !member.has_lumina) return false
+      if (productFilter === 'tabula' && !member.has_tabula) return false
+      if (productFilter === 'both' && member.product !== 'both') return false
+      if (!term) return true
+      return [
         member.email,
         member.display_name,
         member.tier,
         member.role,
+        member.product,
+        member.has_lumina ? 'lumina' : '',
+        member.has_tabula ? 'tabula' : '',
+        member.lumina_device_id,
+        member.subscription_status,
         member.is_suspended ? 'suspended' : '',
       ]
         .filter(Boolean)
-        .some((field) => String(field).toLowerCase().includes(term)),
-    )
-  }, [members, query])
+        .some((field) => String(field).toLowerCase().includes(term))
+    })
+  }, [members, query, productFilter])
 
   useEffect(() => {
     setPage(1)
-  }, [query, pageSize])
+  }, [query, productFilter, pageSize])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const safePage = Math.min(page, totalPages)
@@ -217,21 +254,47 @@ export function Members({
     setGrantFeedback(null)
 
     try {
-      const res = await grantProByEmail({
-        email: clean,
-        tier: grantTier,
-        days: grantDays,
-        tokens: grantTokens,
-        note: grantNote.trim() || undefined,
-      })
+      if (grantProduct === 'lumina') {
+        await manageLuminaDevice({
+          email: clean,
+          action: 'promote_pro',
+          tier: grantTier,
+          days: grantDays,
+          tokens: grantTokens,
+          reason: grantNote.trim() || 'Manual Lumina Desktop Pro grant',
+        })
+        setGrantFeedback({
+          type: 'success',
+          text: `Activated Lumina Desktop ${grantTier.toUpperCase()} for ${clean} (${grantDays} days · ${formatCount(grantTokens)} tokens).`,
+        })
+      } else {
+        const res = await grantProByEmail({
+          email: clean,
+          tier: grantTier,
+          days: grantDays,
+          tokens: grantTokens,
+          note: grantNote.trim() || undefined,
+        })
 
-      setGrantFeedback({
-        type: 'success',
-        text:
-          res.status === 'applied'
-            ? `Upgraded ${res.email} to ${res.tier.toUpperCase()} for ${res.duration_days} days (${formatCount(res.tokens_remaining)} tokens).`
-            : `Pre-approved ${res.email} for ${res.duration_days}-day ${res.tier.toUpperCase()} (${formatCount(res.tokens_remaining)} tokens). It will activate automatically when they sign up.`,
-      })
+        if (grantProduct === 'both') {
+          await manageLuminaDevice({
+            email: clean,
+            action: 'promote_pro',
+            tier: grantTier,
+            days: grantDays,
+            tokens: grantTokens,
+            reason: grantNote.trim() || 'Unified Tabula + Lumina Pro grant',
+          }).catch(() => {})
+        }
+
+        setGrantFeedback({
+          type: 'success',
+          text:
+            res.status === 'applied'
+              ? `Upgraded ${res.email} to ${res.tier.toUpperCase()} on ${grantProduct === 'both' ? 'Tabula + Lumina' : 'Tabula'} for ${res.duration_days} days (${formatCount(res.tokens_remaining)} tokens).`
+              : `Pre-approved ${res.email} for ${res.duration_days}-day ${res.tier.toUpperCase()} (${formatCount(res.tokens_remaining)} tokens). It will activate automatically when they sign up.`,
+        })
+      }
       setGrantEmail('')
       setGrantNote('')
       await onRefresh?.()
@@ -265,13 +328,34 @@ export function Members({
     setBusyMemberId(member.id)
     setActionBanner(null)
     try {
-      await manageMemberAccess({
-        targetUserId: member.id,
-        action: 'grant_pro_month',
-        tier: 'pro',
-        days: 30,
-        tokens: 5_000_000,
-      })
+      if (member.is_lumina_only) {
+        await manageLuminaDevice({
+          email: member.email,
+          deviceId: member.lumina_device_id,
+          action: 'promote_pro',
+          tier: 'pro',
+          days: 30,
+          tokens: 5_000_000,
+        })
+      } else {
+        await manageMemberAccess({
+          targetUserId: member.id,
+          action: 'grant_pro_month',
+          tier: 'pro',
+          days: 30,
+          tokens: 5_000_000,
+        })
+        if (member.has_lumina) {
+          await manageLuminaDevice({
+            email: member.email,
+            deviceId: member.lumina_device_id,
+            action: 'promote_pro',
+            tier: 'pro',
+            days: 30,
+            tokens: 5_000_000,
+          }).catch(() => {})
+        }
+      }
       setActionBanner({
         type: 'success',
         text: `${member.display_name || member.email} is now Pro for 1 full month (30 days · 5,000,000 tokens).`,
@@ -281,6 +365,46 @@ export function Members({
       setActionBanner({
         type: 'error',
         text: err instanceof Error ? err.message : 'Could not update member plan.',
+      })
+    } finally {
+      setBusyMemberId(null)
+    }
+  }
+
+  const handleQuickRevoke = async (member: Member) => {
+    setBusyMemberId(member.id)
+    setActionBanner(null)
+    try {
+      if (member.is_lumina_only) {
+        await manageLuminaDevice({
+          email: member.email,
+          deviceId: member.lumina_device_id,
+          action: 'revoke_lumina',
+          reason: 'Revoked by administrator',
+        })
+      } else {
+        await manageMemberAccess({
+          targetUserId: member.id,
+          action: 'downgrade_free',
+        })
+        if (member.has_lumina) {
+          await manageLuminaDevice({
+            email: member.email,
+            deviceId: member.lumina_device_id,
+            action: 'revoke_lumina',
+            reason: 'Revoked by administrator',
+          }).catch(() => {})
+        }
+      }
+      setActionBanner({
+        type: 'success',
+        text: `Revoked Pro access for ${member.display_name || member.email}.`,
+      })
+      await onRefresh?.()
+    } catch (err) {
+      setActionBanner({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Could not revoke member access.',
       })
     } finally {
       setBusyMemberId(null)
@@ -302,14 +426,63 @@ export function Members({
     setModalBusy(true)
     setModalFeedback(null)
     try {
-      await manageMemberAccess({
-        targetUserId: selectedMember.id,
-        action,
-        tier: options?.tier,
-        days: options?.days ?? customDaysInput,
-        tokens: options?.tokens,
-        reason: options?.reason,
-      })
+      if (selectedMember.is_lumina_only) {
+        const luminaActionMap: Record<MemberAdminAction, LuminaDeviceAdminAction> = {
+          grant_pro_month: 'promote_pro',
+          grant_enterprise_month: 'grant_enterprise_month',
+          extend_period: 'extend_period',
+          reset_trial: 'set_tokens',
+          downgrade_free: 'revoke_lumina',
+          set_tokens: 'set_tokens',
+          suspend: 'revoke_lumina',
+          unsuspend: 'promote_pro',
+          delete_user: 'delete_device',
+        }
+        await manageLuminaDevice({
+          email: selectedMember.email,
+          deviceId: selectedMember.lumina_device_id,
+          action: luminaActionMap[action],
+          tier: options?.tier ?? (action === 'grant_enterprise_month' ? 'enterprise' : 'pro'),
+          days: options?.days ?? customDaysInput,
+          tokens: options?.tokens,
+          reason: options?.reason,
+        })
+      } else {
+        await manageMemberAccess({
+          targetUserId: selectedMember.id,
+          action,
+          tier: options?.tier,
+          days: options?.days ?? customDaysInput,
+          tokens: options?.tokens,
+          reason: options?.reason,
+        })
+        if (selectedMember.has_lumina) {
+          if (action === 'grant_pro_month' || action === 'grant_enterprise_month') {
+            await manageLuminaDevice({
+              email: selectedMember.email,
+              deviceId: selectedMember.lumina_device_id,
+              action: 'promote_pro',
+              tier: options?.tier ?? 'pro',
+              days: options?.days ?? customDaysInput,
+              tokens: options?.tokens,
+            }).catch(() => {})
+          } else if (action === 'downgrade_free' || action === 'suspend') {
+            await manageLuminaDevice({
+              email: selectedMember.email,
+              deviceId: selectedMember.lumina_device_id,
+              action: 'revoke_lumina',
+              reason: options?.reason,
+            }).catch(() => {})
+          } else if (action === 'extend_period') {
+            await manageLuminaDevice({
+              email: selectedMember.email,
+              deviceId: selectedMember.lumina_device_id,
+              action: 'extend_period',
+              days: options?.days ?? 30,
+            }).catch(() => {})
+          }
+        }
+      }
       await onRefresh?.()
       if (options?.closeAfter) {
         setSelectedMemberId(null)
@@ -353,59 +526,60 @@ export function Members({
 
         <form className="dash-grant-form" onSubmit={(e) => void handleGrantByEmail(e)}>
           <div className="dash-grant-grid">
-            <label className="dash-grant-field is-email">
+            <div className="dash-grant-field is-email">
               <span className="dash-grant-label">User Email</span>
-              <input
-                type="email"
-                list="tabula-member-emails"
-                className="dash-input"
-                placeholder="user@company.com"
+              <DashEmailCombobox
                 value={grantEmail}
-                onChange={(e) => setGrantEmail(e.target.value)}
+                onChange={setGrantEmail}
+                suggestions={members
+                  .filter((m) => Boolean(m.email) && m.role !== 'admin')
+                  .map((m) => ({
+                    email: m.email ?? '',
+                    label: m.display_name,
+                    product: m.product,
+                  }))}
+                placeholder="user@company.com"
                 required
                 disabled={grantSubmitting}
+                ariaLabel="User Email"
               />
-              <datalist id="tabula-member-emails">
-                {members
-                  .filter((m) => Boolean(m.email) && m.role !== 'admin')
-                  .map((m) => (
-                    <option key={m.id} value={m.email ?? ''}>
-                      {m.display_name ?? m.email}
-                    </option>
-                  ))}
-              </datalist>
-            </label>
+            </div>
 
-            <label className="dash-grant-field">
+            <div className="dash-grant-field">
+              <span className="dash-grant-label">Product</span>
+              <DashSelect
+                value={grantProduct}
+                options={PRODUCT_TARGET_OPTIONS}
+                onChange={(val) => setGrantProduct(val)}
+                disabled={grantSubmitting}
+                ariaLabel="Target product"
+              />
+            </div>
+
+            <div className="dash-grant-field">
               <span className="dash-grant-label">Plan Tier</span>
-              <select
-                className="dash-input"
+              <DashSelect
                 value={grantTier}
-                onChange={(e) =>
-                  handleTierChangeForEmailGrant(e.target.value as 'pro' | 'enterprise')
-                }
+                options={PLAN_TIER_OPTIONS}
+                onChange={(val) => handleTierChangeForEmailGrant(val)}
                 disabled={grantSubmitting}
-              >
-                <option value="pro">Pro Analyst (5M tokens)</option>
-                <option value="enterprise">Enterprise (25M tokens)</option>
-              </select>
-            </label>
+                ariaLabel="Plan tier"
+              />
+            </div>
 
-            <label className="dash-grant-field">
+            <div className="dash-grant-field">
               <span className="dash-grant-label">Duration</span>
-              <select
-                className="dash-input"
+              <DashSelect
                 value={grantDays}
-                onChange={(e) => setGrantDays(Number(e.target.value))}
+                options={DURATION_OPTIONS.map((opt) => ({
+                  value: opt.days,
+                  label: opt.label,
+                }))}
+                onChange={(val) => setGrantDays(val)}
                 disabled={grantSubmitting}
-              >
-                {DURATION_OPTIONS.map((opt) => (
-                  <option key={opt.days} value={opt.days}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                ariaLabel="Duration"
+              />
+            </div>
 
             <label className="dash-grant-field">
               <span className="dash-grant-label">Token Allowance</span>
@@ -538,13 +712,22 @@ export function Members({
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search by email, name, plan, or status…"
+                placeholder="Search by email, name, product, plan, or status…"
                 aria-label="Filter members"
               />
             </div>
-            <span className="dash-table-count">
-              {formatCount(filtered.length)} of {formatCount(members.length)} members
-            </span>
+            <div className="dash-table-filters">
+              <DashSelect
+                value={productFilter}
+                options={PRODUCT_FILTER_OPTIONS}
+                onChange={(val) => setProductFilter(val)}
+                size="sm"
+                ariaLabel="Filter by product"
+              />
+              <span className="dash-table-count">
+                {formatCount(filtered.length)} of {formatCount(members.length)} members
+              </span>
+            </div>
           </div>
 
           <div className="dash-table-wrap">
@@ -552,6 +735,7 @@ export function Members({
               <thead>
                 <tr>
                   <th scope="col">Member</th>
+                  <th scope="col">Product</th>
                   <th scope="col">Plan</th>
                   <th scope="col">Status</th>
                   <th scope="col">Tokens Left</th>
@@ -608,6 +792,25 @@ export function Members({
                         ) : null}
                       </td>
                       <td>
+                        <div className="dash-product-pills">
+                          {member.has_tabula ? (
+                            <span className="dash-product-pill is-tabula">Tabula</span>
+                          ) : null}
+                          {member.has_lumina ? (
+                            <span
+                              className="dash-product-pill is-lumina"
+                              title={
+                                member.lumina_device_count > 1
+                                  ? `${member.lumina_device_count} Lumina devices`
+                                  : 'Lumina Desktop'
+                              }
+                            >
+                              Lumina
+                            </span>
+                          ) : null}
+                        </div>
+                      </td>
+                      <td>
                         <span className={`dash-plan is-${member.tier ?? 'free'}`}>{plan}</span>
                       </td>
                       <td className="dash-cell-status">
@@ -657,7 +860,20 @@ export function Members({
                             >
                               <ZapIcon size={11} />
                               <span>
-                                {busyMemberId === member.id ? 'Saving…' : 'Make Pro (1 Mo)'}
+                                {busyMemberId === member.id ? 'Saving…' : 'Promote Pro'}
+                              </span>
+                            </button>
+                          ) : !isRowAdmin && isProActive ? (
+                            <button
+                              type="button"
+                              className="dash-row-btn is-revoke"
+                              disabled={busyMemberId === member.id}
+                              onClick={() => void handleQuickRevoke(member)}
+                              title="Revoke Pro access immediately"
+                            >
+                              <LockIcon size={11} />
+                              <span>
+                                {busyMemberId === member.id ? 'Saving…' : 'Revoke'}
                               </span>
                             </button>
                           ) : null}
@@ -788,19 +1004,17 @@ export function Members({
               <div className="dash-control-group">
                 <div className="dash-control-head">
                   <span className="dash-control-title">Plan &amp; Monthly Pro Access</span>
-                  <select
-                    className="dash-input dash-input-sm"
+                  <DashSelect
                     value={customDaysInput}
-                    onChange={(e) => setCustomDaysInput(Number(e.target.value))}
+                    options={DURATION_OPTIONS.map((opt) => ({
+                      value: opt.days,
+                      label: opt.label,
+                    }))}
+                    onChange={(val) => setCustomDaysInput(val)}
                     disabled={modalBusy}
-                    aria-label="Grant duration"
-                  >
-                    {DURATION_OPTIONS.map((opt) => (
-                      <option key={opt.days} value={opt.days}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                    size="sm"
+                    ariaLabel="Grant duration"
+                  />
                 </div>
 
                 <div className="dash-control-actions">

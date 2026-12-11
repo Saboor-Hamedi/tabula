@@ -2459,9 +2459,17 @@
 
 .dash-grant-grid {
   display: grid;
-  grid-template-columns: minmax(200px, 1.4fr) minmax(150px, 1fr) minmax(140px, 0.9fr) minmax(120px, 0.8fr) minmax(160px, 1fr) auto;
-  gap: 8px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px 12px;
   align-items: end;
+}
+
+.dash-grant-field.is-email {
+  grid-column: span 2;
+}
+
+.dash-grant-field.is-note {
+  grid-column: span 1;
 }
 
 .dash-grant-field {
@@ -2945,4 +2953,191 @@
   .dash-control-group .dash-pref-row {
     flex-wrap: wrap;
   }
+}
+
+/* ==========================================================================
+   Custom Portal Dropdown Select (`DashSelect`) & Product Differentiation Pills
+   ========================================================================== */
+
+.dash-select-trigger {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  padding: 0 10px 0 11px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-2, var(--bg));
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  box-sizing: border-box;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    background 140ms ease;
+}
+
+.dash-select-trigger.is-sm {
+  width: auto;
+  min-width: 148px;
+  height: 30px;
+  padding: 0 8px 0 10px;
+  font-size: 12px;
+  border-radius: 7px;
+}
+
+.dash-select-trigger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.dash-select-trigger.is-open,
+.dash-select-trigger:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  outline: none;
+}
+
+.dash-select-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dash-select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dash-select-chevron {
+  flex-shrink: 0;
+  color: var(--text-muted, var(--muted));
+  transition: transform 150ms ease;
+}
+
+.dash-select-trigger.is-open .dash-select-chevron {
+  transform: rotate(180deg);
+  color: var(--accent);
+}
+
+.dash-select-menu {
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface, #ffffff);
+  color: var(--text);
+  box-shadow:
+    0 12px 28px rgba(15, 23, 42, 0.14),
+    0 2px 6px rgba(15, 23, 42, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 280px;
+  overflow-y: auto;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+
+.dash-select-option {
+  width: 100%;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  text-align: left;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.dash-select-option:hover {
+  background: var(--surface-2, color-mix(in srgb, var(--text) 6%, transparent));
+}
+
+.dash-select-option.is-selected {
+  background: var(--accent-soft, color-mix(in srgb, var(--accent) 14%, transparent));
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.dash-select-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.dash-select-option-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dash-select-option-hint {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-muted, var(--muted));
+}
+
+.dash-select-option-check {
+  flex-shrink: 0;
+  display: inline-flex;
+  color: var(--accent);
+}
+
+/* Table toolbar filter cluster */
+.dash-table-filters {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+/* Product differentiation pills (Tabula vs Lumina) */
+.dash-product-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.dash-product-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  line-height: 1.4;
+}
+
+.dash-product-pill.is-tabula {
+  background: rgba(56, 189, 248, 0.14);
+  color: #0ea5e9;
+}
+
+.dash-product-pill.is-lumina {
+  background: rgba(139, 92, 246, 0.15);
+  color: #8b5cf6;
+}
+
+.dash-row-btn.is-revoke {
+  color: var(--danger, #ef4444);
+  border-color: color-mix(in srgb, var(--danger, #ef4444) 30%, var(--border));
+}
+
+.dash-row-btn.is-revoke:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger, #ef4444) 10%, transparent);
 }

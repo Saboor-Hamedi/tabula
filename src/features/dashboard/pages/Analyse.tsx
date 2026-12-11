@@ -207,18 +207,6 @@ export function Analyse() {
     setNameInput(displayName)
   }, [displayName])
 
-  // Press Escape (when not typing in a field) to return smoothly to Workspace
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || confirmDeleteOpen) return
-      const tag = (event.target as HTMLElement | null)?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
-      navigate(userSlug ? userPath('/workspace', userSlug) : ROUTES.workspace)
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [confirmDeleteOpen, navigate, userSlug])
-
   // Ensure non-admins cannot land on admin-only tabs
   useEffect(() => {
     if (!isAdmin && (section === 'members' || section === 'stories' || section === 'lumina')) {
