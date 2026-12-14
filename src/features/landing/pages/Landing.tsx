@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from '../../../core/router'
 import { ROUTES, userPath } from '../../../core/router/paths'
 import { useAuthUser, useUserSlug } from '../../auth/useProfile'
-import { Header } from '../../header/Header'
 import { DEMO_SCENARIOS, type DemoScenario } from '../data'
 import { Cta } from '../components/Cta'
 import { Demo } from '../components/Demo'
@@ -90,12 +89,6 @@ export function Landing() {
 
   return (
     <div ref={pageRef} className="landing-page">
-      <Header
-        variant="page"
-        onSignIn={() => navigateToAuth('signin')}
-        onSignUp={() => navigateToAuth('signup')}
-      />
-
       <Hero
         variant="landing"
         isAuthenticated={isSignedInAccount}

@@ -38,6 +38,7 @@ import {
 } from '../../common/Icons'
 import { Insights } from '../components/Insights'
 import { LuminaManager } from '../components/LuminaManager'
+import { LuminaMembers } from '../components/LuminaMembers'
 import { Members } from '../components/Members'
 import { Metric } from '../components/Metric'
 import { ResearchSources, type ReadyDatasetFile } from '../../sources'
@@ -45,10 +46,12 @@ import {
   listAdminAuditLogs,
   listDeletedAccounts,
   listEmailGrants,
+  listLuminaUsers,
   listMembers,
   type AdminAuditLogEntry,
   type DeletedAccountEntry,
   type EmailGrantEntry,
+  type LuminaUser,
   type Member,
 } from '../api'
 
@@ -68,8 +71,28 @@ const EXIT_REASONS = [
  * - Administrator accounts are strictly protected from self-deletion (both UI & DB)
  */
 
-type DashSection = 'overview' | 'sources' | 'members' | 'stories' | 'lumina' | 'account'
+type DashSection =
+  | 'overview'
+  | 'sources'
+  | 'members'
+  | 'stories'
+  | 'lumina-members'
+  | 'lumina'
+  | 'account'
 type MemberFilter = 'all' | 'subscribers' | 'trialing' | 'suspended' | 'admins'
+type LuminaFilter = 'all' | 'active' | 'pending' | 'revoked' | 'expired'
+
+const VALID_SECTIONS: DashSection[] = [
+  'overview',
+  'sources',
+  'members',
+  'stories',
+  'lumina-members',
+  'lumina',
+  'account',
+]
+
+const ADMIN_ONLY_SECTIONS: DashSection[] = ['members', 'stories', 'lumina-members', 'lumina']
 
 interface LocalDatasetItem {
   id: string
@@ -108,32 +131,29 @@ export function Analyse() {
   const urlSection = query.get('section') as DashSection | null
 
   const [section, setSection] = useState<DashSection>(() => {
-    if (
-      urlSection &&
-      ['overview', 'sources', 'members', 'stories', 'lumina', 'account'].includes(urlSection)
-    ) {
+    if (urlSection && VALID_SECTIONS.includes(urlSection)) {
       return urlSection
     }
     return 'overview'
   })
 
   useEffect(() => {
-    if (
-      urlSection &&
-      ['overview', 'sources', 'members', 'stories', 'lumina', 'account'].includes(urlSection)
-    ) {
+    if (urlSection && VALID_SECTIONS.includes(urlSection)) {
       setSection(urlSection)
     }
   }, [urlSection])
   const [memberFilter, setMemberFilter] = useState<MemberFilter>('all')
+  const [luminaFilter, setLuminaFilter] = useState<LuminaFilter>('all')
   const [stats, setStats] = useState<WorkspaceStats | null>(null)
   const { usage } = useUsageStatus()
   const [members, setMembers] = useState<Member[]>([])
+  const [luminaUsers, setLuminaUsers] = useState<LuminaUser[]>([])
   const [deletedAccounts, setDeletedAccounts] = useState<DeletedAccountEntry[]>([])
   const [emailGrants, setEmailGrants] = useState<EmailGrantEntry[]>([])
   const [auditLogs, setAuditLogs] = useState<AdminAuditLogEntry[]>([])
   const [membersLoading, setMembersLoading] = useState(false)
   const [adminError, setAdminError] = useState<string | null>(null)
+  const [luminaError, setLuminaError] = useState<string | null>(null)
   const [schemaMissing, setSchemaMissing] = useState(false)
 
   // Interactive inputs
@@ -186,7 +206,7 @@ export function Analyse() {
   }
 
   const handleSelectSection = (next: DashSection) => {
-    if (!isAdmin && (next === 'members' || next === 'stories' || next === 'lumina')) {
+    if (!isAdmin && ADMIN_ONLY_SECTIONS.includes(next)) {
       setSection('overview')
       return
     }
@@ -209,7 +229,7 @@ export function Analyse() {
 
   // Ensure non-admins cannot land on admin-only tabs
   useEffect(() => {
-    if (!isAdmin && (section === 'members' || section === 'stories' || section === 'lumina')) {
+    if (!isAdmin && ADMIN_ONLY_SECTIONS.includes(section)) {
       setSection('overview')
     }
   }, [isAdmin, section])
@@ -255,17 +275,25 @@ export function Analyse() {
     if (!isAdmin) return
     if (showSpinner) setMembersLoading(true)
     try {
-      const [rows, deletions, grants, logs] = await Promise.all([
+      const [rows, luminaRows, deletions, grants, logs] = await Promise.all([
         listMembers(),
+        listLuminaUsers().catch((err) => {
+          setLuminaError(
+            err instanceof Error ? err.message : 'Lumina user directory could not be loaded.',
+          )
+          return [] as LuminaUser[]
+        }),
         listDeletedAccounts(),
         listEmailGrants(),
         listAdminAuditLogs(),
       ])
       setMembers(rows)
+      setLuminaUsers(luminaRows)
       setDeletedAccounts(deletions)
       setEmailGrants(grants)
       setAuditLogs(logs)
       setAdminError(null)
+      if (luminaRows.length > 0) setLuminaError(null)
       setSchemaMissing(false)
     } catch (loadError) {
       const message =
@@ -304,6 +332,53 @@ export function Analyse() {
     if (!term) return list
     return list.filter((item) => item.name.toLowerCase().includes(term))
   }, [stats?.items, datasetQuery])
+
+  const luminaOverview = useMemo(() => {
+    if (!isAdmin) return { total: 0, active: 0, pending: 0, revoked: 0, expired: 0 }
+    const now = Date.now()
+    let active = 0
+    let pending = 0
+    let revoked = 0
+    let expired = 0
+    for (const u of luminaUsers) {
+      const periodMs = u.current_period_end ? Date.parse(u.current_period_end) : NaN
+      const isExpired = !Number.isNaN(periodMs) && periodMs <= now
+      if (u.status === 'active' && !isExpired && (u.tier === 'pro' || u.tier === 'enterprise')) {
+        active += 1
+      } else if (u.status === 'active' && isExpired) {
+        expired += 1
+      } else if (u.status === 'pending') {
+        pending += 1
+      } else if (u.status === 'revoked' || u.status === 'canceled') {
+        revoked += 1
+      }
+    }
+    return { total: luminaUsers.length, active, pending, revoked, expired }
+  }, [luminaUsers, isAdmin])
+
+  const filteredLuminaUsers = useMemo(() => {
+    const now = Date.now()
+    if (luminaFilter === 'active') {
+      return luminaUsers.filter((u) => {
+        const periodMs = u.current_period_end ? Date.parse(u.current_period_end) : NaN
+        const isExpired = !Number.isNaN(periodMs) && periodMs <= now
+        return u.status === 'active' && !isExpired && (u.tier === 'pro' || u.tier === 'enterprise')
+      })
+    }
+    if (luminaFilter === 'pending') {
+      return luminaUsers.filter((u) => u.status === 'pending')
+    }
+    if (luminaFilter === 'revoked') {
+      return luminaUsers.filter((u) => u.status === 'revoked' || u.status === 'canceled')
+    }
+    if (luminaFilter === 'expired') {
+      return luminaUsers.filter((u) => {
+        const periodMs = u.current_period_end ? Date.parse(u.current_period_end) : NaN
+        return u.status === 'active' && !Number.isNaN(periodMs) && periodMs <= now
+      })
+    }
+    return luminaUsers
+  }, [luminaUsers, luminaFilter])
 
   const filteredMembers = useMemo(() => {
     if (memberFilter === 'subscribers') {
@@ -467,35 +542,55 @@ export function Analyse() {
           ? 'PREMIUM'
           : 'FREE'
 
-  const activeSection: DashSection = !isAdmin
-    ? 'account'
-    : section
+  const activeSection: DashSection = !isAdmin ? 'account' : section
 
-  const navItems: { id: DashSection; label: string; icon: React.ReactNode; badge?: number }[] = [
-    ...(isAdmin
-      ? [
-          { id: 'overview' as const, label: 'Overview', icon: <ActivityIcon size={14} /> },
-          { id: 'sources' as const, label: 'Research Sources', icon: <DatabaseIcon size={14} /> },
-          {
-            id: 'members' as const,
-            label: 'Members',
-            icon: <UserIcon size={14} />,
-            badge: overview.users,
-          },
-          {
-            id: 'stories' as const,
-            label: 'Published',
-            icon: <FileIcon size={14} />,
-          },
-          {
-            id: 'lumina' as const,
-            label: 'Lumina',
-            icon: <SparklesIcon size={14} />,
-          },
-        ]
-      : []),
-    { id: 'account', label: 'Profile & Security', icon: <SettingsIcon size={14} /> },
-  ]
+  const tabulaNavItems: { id: DashSection; label: string; icon: React.ReactNode; badge?: number }[] =
+    [
+      {
+        id: 'members',
+        label: 'Members',
+        icon: <UserIcon size={14} />,
+        badge: overview.users,
+      },
+      { id: 'sources', label: 'Research Sources', icon: <DatabaseIcon size={14} /> },
+      { id: 'stories', label: 'Published', icon: <FileIcon size={14} /> },
+    ]
+
+  const luminaNavItems: { id: DashSection; label: string; icon: React.ReactNode; badge?: number }[] =
+    [
+      {
+        id: 'lumina-members',
+        label: 'Users',
+        icon: <UserIcon size={14} />,
+        badge: luminaOverview.total,
+      },
+      {
+        id: 'lumina',
+        label: 'Content',
+        icon: <SparklesIcon size={14} />,
+      },
+    ]
+
+  const renderNavButton = (item: {
+    id: DashSection
+    label: string
+    icon: React.ReactNode
+    badge?: number
+  }) => (
+    <button
+      key={item.id}
+      type="button"
+      className={`dash-nav-item ${activeSection === item.id ? 'is-active' : ''}`}
+      onClick={() => handleSelectSection(item.id)}
+      title={item.label}
+    >
+      <span className="dash-nav-icon">{item.icon}</span>
+      {sidebarOpen ? <span className="dash-nav-label">{item.label}</span> : null}
+      {sidebarOpen && typeof item.badge === 'number' && item.badge > 0 ? (
+        <span className="dash-nav-badge">{formatCount(item.badge)}</span>
+      ) : null}
+    </button>
+  )
 
   return (
     <div className="shell-frame">
@@ -532,21 +627,37 @@ export function Analyse() {
           </div>
 
           <nav className="dash-sidebar-nav">
-            {navItems.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={`dash-nav-item ${activeSection === item.id ? 'is-active' : ''}`}
-                onClick={() => handleSelectSection(item.id)}
-                title={item.label}
-              >
-                <span className="dash-nav-icon">{item.icon}</span>
-                {sidebarOpen ? <span className="dash-nav-label">{item.label}</span> : null}
-                {sidebarOpen && typeof item.badge === 'number' && item.badge > 0 ? (
-                  <span className="dash-nav-badge">{formatCount(item.badge)}</span>
-                ) : null}
-              </button>
-            ))}
+            {isAdmin ? (
+              <>
+                {renderNavButton({
+                  id: 'overview',
+                  label: 'Overview',
+                  icon: <ActivityIcon size={14} />,
+                })}
+
+                {sidebarOpen ? (
+                  <div className="dash-nav-group-label is-tabula">Lumina Tabula</div>
+                ) : (
+                  <div className="dash-nav-divider" />
+                )}
+                {tabulaNavItems.map(renderNavButton)}
+
+                {sidebarOpen ? (
+                  <div className="dash-nav-group-label is-lumina">Lumina</div>
+                ) : (
+                  <div className="dash-nav-divider" />
+                )}
+                {luminaNavItems.map(renderNavButton)}
+
+                <div className="dash-nav-divider" />
+              </>
+            ) : null}
+
+            {renderNavButton({
+              id: 'account',
+              label: 'Profile & Security',
+              icon: <SettingsIcon size={14} />,
+            })}
 
             {!isAdmin ? (
               <button
@@ -618,10 +729,11 @@ export function Analyse() {
               <div className="dash-hero-eyebrow-row">
                 <span className="dash-eyebrow">
                   {activeSection === 'overview' && 'Dashboard'}
-                  {activeSection === 'sources' && 'Open Research & Datasets'}
-                  {activeSection === 'members' && 'Directory'}
-                  {activeSection === 'stories' && 'Editorial'}
-                  {activeSection === 'lumina' && 'Lumina Desktop Sub-Project'}
+                  {activeSection === 'sources' && 'Lumina Tabula · Open Research'}
+                  {activeSection === 'members' && 'Lumina Tabula · Directory'}
+                  {activeSection === 'stories' && 'Lumina Tabula · Editorial'}
+                  {activeSection === 'lumina-members' && 'Lumina · Directory'}
+                  {activeSection === 'lumina' && 'Lumina · Content & Releases'}
                   {activeSection === 'account' && 'Account & Security'}
                 </span>
                 {!isAdmin ? (
@@ -632,22 +744,25 @@ export function Analyse() {
                 {activeSection === 'overview' &&
                   (user ? `Welcome back, ${displayName.split(' ')[0]}` : 'Your Workspace')}
                 {activeSection === 'sources' && 'Research Sources & Open Data'}
-                {activeSection === 'members' && 'Members & Subscriptions'}
-                {activeSection === 'stories' && 'Published'}
+                {activeSection === 'members' && 'Lumina Tabula Members'}
+                {activeSection === 'stories' && 'Published Stories'}
+                {activeSection === 'lumina-members' && 'Lumina Users & Subscriptions'}
                 {activeSection === 'lumina' && 'Lumina Posts & Documentation'}
                 {activeSection === 'account' && 'Profile, Preferences & Security'}
               </h1>
               <p className="dash-subtitle">
                 {activeSection === 'overview' &&
                   (isAdmin
-                    ? 'Monitor members, active plans, and your local spreadsheets in one place.'
+                    ? 'Monitor Lumina Tabula and Lumina Desktop users, active plans, and your local spreadsheets in one place.'
                     : 'Pick up where you left off and manage your workspace.')}
                 {activeSection === 'sources' &&
                   'Discover free open scientific repositories like Kaggle and Hugging Face, or analyze benchmark workbooks directly in Tabula.'}
                 {activeSection === 'members' &&
-                  'Filter accounts by plan, trial status, or administrator role.'}
+                  'Manage Lumina Tabula web accounts, subscriptions, trials, and token quotas independently from Lumina Desktop.'}
                 {activeSection === 'stories' &&
                   'Review, edit, or unpublish stories shared from your workspace.'}
+                {activeSection === 'lumina-members' &&
+                  'Manage Lumina Desktop users, Polar.sh Pro subscriptions, device records, and token quotas.'}
                 {activeSection === 'lumina' &&
                   'Create, update, publish, and manage Lumina release updates, guides, and documentation pages.'}
                 {activeSection === 'account' &&
@@ -731,28 +846,34 @@ export function Analyse() {
                 {isAdmin ? (
                   <>
                     <Metric
-                      label="Total Members"
+                      label="Lumina Tabula"
                       value={formatCount(overview.users)}
-                      hint={`${overview.admins} admin${overview.admins === 1 ? '' : 's'}`}
+                      hint={`${formatCount(overview.subscribers)} paid · ${formatCount(overview.trialing)} trial`}
                       icon={<DatabaseIcon size={13} />}
+                      tone="tabula"
+                      onClick={() => handleSelectSection('members')}
                     />
                     <Metric
-                      label="Paid Subscribers"
-                      value={formatCount(overview.subscribers)}
-                      hint={`${formatCount(overview.trialing)} active trial${overview.trialing === 1 ? '' : 's'}`}
-                      icon={<BarChartIcon size={13} />}
+                      label="Lumina Users"
+                      value={formatCount(luminaOverview.total)}
+                      hint={`${formatCount(luminaOverview.active)} active Pro · ${formatCount(luminaOverview.pending)} pending`}
+                      icon={<SparklesIcon size={13} />}
+                      tone="lumina"
+                      onClick={() => handleSelectSection('lumina-members')}
                     />
                     <Metric
                       label="Your Datasets"
                       value={formatCount(stats?.datasets ?? 0)}
                       hint={`${formatCount(stats?.rows ?? 0)} rows locally`}
                       icon={<SheetIcon size={13} />}
+                      onClick={() => void handleOpenDataset()}
                     />
                     <Metric
                       label="Questions Asked"
                       value={formatCount(stats?.questions ?? 0)}
                       hint="Saved on this device"
                       icon={<ZapIcon size={13} />}
+                      onClick={() => void handleOpenDataset()}
                     />
                   </>
                 ) : (
@@ -800,6 +921,98 @@ export function Analyse() {
                   </>
                 )}
               </section>
+
+              {isAdmin ? (
+                <section className="dash-product-overview-grid" aria-label="Product breakdown">
+                  <div className="dash-card dash-product-card is-tabula">
+                    <div className="dash-product-card-head">
+                      <div className="dash-product-card-title-wrap">
+                        <span className="dash-product-dot is-tabula" aria-hidden="true" />
+                        <div>
+                          <h2 className="dash-card-title">Lumina Tabula</h2>
+                          <p className="dash-card-desc">Web analytics workspace &amp; accounts</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="dash-btn dash-btn-ghost dash-btn-sm"
+                        onClick={() => handleSelectSection('members')}
+                      >
+                        <span>Members</span>
+                        <ArrowRightIcon size={12} />
+                      </button>
+                    </div>
+                    <div className="dash-product-kpis">
+                      <div className="dash-product-kpi">
+                        <span className="dash-product-kpi-label">Total</span>
+                        <strong className="dash-product-kpi-val">{formatCount(overview.users)}</strong>
+                      </div>
+                      <div className="dash-product-kpi">
+                        <span className="dash-product-kpi-label">Paid</span>
+                        <strong className="dash-product-kpi-val is-good">
+                          {formatCount(overview.subscribers)}
+                        </strong>
+                      </div>
+                      <div className="dash-product-kpi">
+                        <span className="dash-product-kpi-label">Trial</span>
+                        <strong className="dash-product-kpi-val">{formatCount(overview.trialing)}</strong>
+                      </div>
+                      <div className="dash-product-kpi">
+                        <span className="dash-product-kpi-label">Suspended</span>
+                        <strong className="dash-product-kpi-val">
+                          {formatCount(overview.suspended)}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="dash-card dash-product-card is-lumina">
+                    <div className="dash-product-card-head">
+                      <div className="dash-product-card-title-wrap">
+                        <span className="dash-product-dot is-lumina" aria-hidden="true" />
+                        <div>
+                          <h2 className="dash-card-title">Lumina</h2>
+                          <p className="dash-card-desc">Desktop devices &amp; Polar.sh subscriptions</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="dash-btn dash-btn-ghost dash-btn-sm"
+                        onClick={() => handleSelectSection('lumina-members')}
+                      >
+                        <span>Users</span>
+                        <ArrowRightIcon size={12} />
+                      </button>
+                    </div>
+                    <div className="dash-product-kpis">
+                      <div className="dash-product-kpi">
+                        <span className="dash-product-kpi-label">Total</span>
+                        <strong className="dash-product-kpi-val">
+                          {formatCount(luminaOverview.total)}
+                        </strong>
+                      </div>
+                      <div className="dash-product-kpi">
+                        <span className="dash-product-kpi-label">Active Pro</span>
+                        <strong className="dash-product-kpi-val is-good">
+                          {formatCount(luminaOverview.active)}
+                        </strong>
+                      </div>
+                      <div className="dash-product-kpi">
+                        <span className="dash-product-kpi-label">Pending</span>
+                        <strong className="dash-product-kpi-val">
+                          {formatCount(luminaOverview.pending)}
+                        </strong>
+                      </div>
+                      <div className="dash-product-kpi">
+                        <span className="dash-product-kpi-label">Revoked</span>
+                        <strong className="dash-product-kpi-val">
+                          {formatCount(luminaOverview.revoked + luminaOverview.expired)}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+              ) : null}
 
               <div className="dash-studio-grid">
                 <section className="dash-card dash-datasets-card">
@@ -978,7 +1191,7 @@ export function Analyse() {
             <ResearchSources onLoadDatasetFile={handleLoadSampleDataset} />
           )}
 
-          {/* SECTION: MEMBERS (ADMIN ONLY) */}
+          {/* SECTION: TABULA MEMBERS (ADMIN ONLY) */}
           {activeSection === 'members' && isAdmin && (
             <div className="dash-admin-stack">
               <section className="dash-panel">
@@ -986,11 +1199,11 @@ export function Analyse() {
                   <div className="dash-panel-titles">
                     <h2 className="dash-section-title">Member Directory</h2>
                     <span className="dash-panel-note">
-                      Live sign-ins, trial windows, and subscription status.
+                      Lumina Tabula accounts, trials, and subscriptions.
                     </span>
                   </div>
 
-                  <div className="dash-filter-pills" role="tablist" aria-label="Filter members">
+                  <div className="dash-filter-pills" role="tablist" aria-label="Filter Tabula members">
                     {(
                       [
                         ['all', `All (${overview.users})`],
@@ -1031,6 +1244,8 @@ export function Analyse() {
                 />
               </section>
 
+              {/* Secondary Admin Logs — Compact 2-Column Grid */}
+              <div className="dash-admin-secondary-grid">
               {/* Admin Security Audit Log */}
               <section className="dash-panel">
                 <header className="dash-panel-head">
@@ -1120,6 +1335,61 @@ export function Analyse() {
                     ))}
                   </ul>
                 )}
+              </section>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION: LUMINA USERS (ADMIN ONLY) */}
+          {activeSection === 'lumina-members' && isAdmin && (
+            <div className="dash-admin-stack">
+              <section className="dash-panel">
+                <header className="dash-panel-head">
+                  <div className="dash-panel-titles">
+                    <h2 className="dash-section-title">Lumina Users</h2>
+                    <span className="dash-panel-note">
+                      Desktop devices &amp; Polar.sh Pro subscriptions.
+                    </span>
+                  </div>
+
+                  <div className="dash-filter-pills" role="tablist" aria-label="Filter Lumina users">
+                    {(
+                      [
+                        ['all', `All (${luminaOverview.total})`],
+                        ['active', `Active Pro (${luminaOverview.active})`],
+                        ['pending', `Pending (${luminaOverview.pending})`],
+                        ['revoked', `Revoked (${luminaOverview.revoked})`],
+                        ['expired', `Expired (${luminaOverview.expired})`],
+                      ] as const
+                    ).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        role="tab"
+                        aria-selected={luminaFilter === key}
+                        className={`dash-filter-pill ${luminaFilter === key ? 'is-active' : ''}`}
+                        onClick={() => setLuminaFilter(key)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </header>
+
+                {luminaError ? (
+                  <p className="publish-error" style={{ padding: '12px 18px' }}>
+                    {luminaError}
+                  </p>
+                ) : null}
+
+                <LuminaMembers
+                  users={filteredLuminaUsers}
+                  extraSuggestions={members
+                    .filter((m) => Boolean(m.email))
+                    .map((m) => ({ email: m.email ?? '', label: m.display_name }))}
+                  loading={membersLoading}
+                  onRefresh={() => refreshAdminData(false)}
+                />
               </section>
             </div>
           )}

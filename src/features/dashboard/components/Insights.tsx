@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { Link } from '../../../core/router'
 import { ROUTES, postPath } from '../../../core/router/paths'
 import { formatCount } from '../../../core/utils/format'
@@ -34,8 +34,9 @@ export function Insights() {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [query, setQuery] = useState('')
+  const deferredQuery = useDeferredValue(query)
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(8)
+  const [pageSize, setPageSize] = useState(10)
   const [editingPost, setEditingPost] = useState<Post | null>(null)
   const [creatingPost, setCreatingPost] = useState(false)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
@@ -95,7 +96,7 @@ export function Insights() {
   }, [posts])
 
   const filtered = useMemo(() => {
-    const term = query.trim().toLowerCase()
+    const term = deferredQuery.trim().toLowerCase()
     return posts.filter((post) => {
       if (statusFilter !== 'all' && post.status !== statusFilter) return false
       if (!term) return true
@@ -103,11 +104,11 @@ export function Insights() {
         .filter(Boolean)
         .some((field) => String(field).toLowerCase().includes(term))
     })
-  }, [posts, statusFilter, query])
+  }, [posts, statusFilter, deferredQuery])
 
   useEffect(() => {
     setPage(1)
-  }, [statusFilter, query, pageSize])
+  }, [statusFilter, deferredQuery, pageSize])
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const safePage = Math.min(page, totalPages)
@@ -206,16 +207,16 @@ export function Insights() {
 
       {error ? <p className="publish-error">{error}</p> : null}
 
-      {loading ? (
-        <p className="dash-table-empty">Loading posts…</p>
-      ) : filtered.length === 0 ? (
-        <p className="dash-table-empty">
-          {posts.length === 0
-            ? 'Nothing published yet. Publish an answer from the workspace and it appears here.'
-            : 'No posts match your filter or search.'}
-        </p>
-      ) : (
-        <>
+      <div className="dash-insight-body">
+        {loading ? (
+          <div className="dash-insight-empty">Loading posts…</div>
+        ) : filtered.length === 0 ? (
+          <div className="dash-insight-empty">
+            {posts.length === 0
+              ? 'Nothing published yet. Publish an answer from the workspace and it appears here.'
+              : 'No posts match your filter or search.'}
+          </div>
+        ) : (
           <ul className="dash-insight-list">
             {pagedPosts.map((post) => (
               <li className="dash-insight" key={post.id}>
@@ -320,18 +321,18 @@ export function Insights() {
               </li>
             ))}
           </ul>
+        )}
+      </div>
 
-          <Pagination
-            page={safePage}
-            pageSize={pageSize}
-            totalItems={filtered.length}
-            onPageChange={setPage}
-            onPageSizeChange={setPageSize}
-            pageSizeOptions={[8, 15, 30]}
-            itemLabel="posts"
-          />
-        </>
-      )}
+      <Pagination
+        page={safePage}
+        pageSize={pageSize}
+        totalItems={filtered.length}
+        onPageChange={setPage}
+        onPageSizeChange={setPageSize}
+        pageSizeOptions={[10, 25, 50]}
+        itemLabel="posts"
+      />
 
       {editingPost ? (
         <PostEditModal

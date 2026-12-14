@@ -7,7 +7,6 @@ import {
 } from '../../core/utils/pendingFileHandoff'
 import { useAuthUser, useUserSlug } from '../auth/useProfile'
 import { ArrowRightIcon, TableIcon } from '../common/Icons'
-import { Header } from '../header/Header'
 import { Footer } from '../landing/components/Footer'
 import { Hero } from '../landing/components/hero'
 import { ResearchSources } from './ResearchSources'
@@ -53,8 +52,6 @@ export function SourcesPage() {
 
   return (
     <div className="sources-page-shell">
-      <Header variant="page" />
-
       <Hero
         variant="sources"
         isAuthenticated={isSignedIn}

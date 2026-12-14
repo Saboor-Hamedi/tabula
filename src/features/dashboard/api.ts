@@ -9,6 +9,24 @@ import { supabase } from '../../core/supabase/client'
 
 export type MemberProduct = 'tabula' | 'lumina' | 'both'
 
+export interface LuminaUser {
+  id: string
+  email: string | null
+  display_name: string | null
+  avatar_url: string | null
+  device_id: string
+  device_ids: string[]
+  device_count: number
+  tier: string
+  status: string
+  tokens_remaining: number
+  current_period_end: string | null
+  last_seen_at: string | null
+  created_at: string | null
+  has_tabula: boolean
+  is_admin: boolean
+}
+
 export interface Member {
   id: string
   email: string | null
@@ -244,8 +262,6 @@ export async function listMembers(): Promise<Member[]> {
     return active ?? list[0]
   }
 
-  const matchedDeviceIds = new Set<string>()
-
   const tabulaMembers: Member[] = profiles.map((profile) => {
     const userId = String(profile.id)
     const email = (profile.email as string | null) ?? null
@@ -260,7 +276,6 @@ export async function listMembers(): Promise<Member[]> {
       ...(cleanEmail ? (devicesByEmail.get(cleanEmail) ?? []) : []),
     ].filter((dev, idx, arr) => arr.findIndex((d) => d.device_id === dev.device_id) === idx)
 
-    for (const dev of userDevices) matchedDeviceIds.add(dev.device_id)
     const bestDevice = pickBestDevice(userDevices)
     const hasLumina = userDevices.length > 0
 
@@ -295,58 +310,132 @@ export async function listMembers(): Promise<Member[]> {
     }
   })
 
-  // Surface Lumina-only users (Polar checkout / Desktop devices with no Tabula profile yet).
-  // Skip anonymous `pending` checkout clicks that never entered an email or completed payment.
-  const unmatchedByKey = new Map<string, DesktopDeviceRow[]>()
-  for (const dev of devices) {
-    if (matchedDeviceIds.has(dev.device_id)) continue
-    const cleanEmail = dev.email?.trim().toLowerCase() || ''
-    if (!cleanEmail && dev.status !== 'active') continue
-    const key = cleanEmail || `device:${dev.device_id}`
-    const list = unmatchedByKey.get(key) ?? []
-    list.push(dev)
-    unmatchedByKey.set(key, list)
+  return tabulaMembers.sort((a, b) => {
+    const ta = a.joined_at ? Date.parse(a.joined_at) : 0
+    const tb = b.joined_at ? Date.parse(b.joined_at) : 0
+    return tb - ta
+  })
+}
+
+/**
+ * Every Lumina Desktop / Polar subscriber from `public.desktop_devices`,
+ * grouped by normalized email (or device_id when email is absent), enriched
+ * with optional display name / avatar if they also have a Tabula profile.
+ *
+ * Completely separated from Tabula `profiles` so both products have their own
+ * independent directory, metrics, and Polar-synced admin controls.
+ */
+export async function listLuminaUsers(): Promise<LuminaUser[]> {
+  if (!supabase) throw new AdminError('Supabase is not configured.')
+
+  const [{ data: desktopDeviceRows, error: deviceError }, { data: profileRows }] =
+    await Promise.all([
+      supabase
+        .from('desktop_devices')
+        .select(
+          'device_id, user_id, email, tier, status, tokens_remaining, current_period_end, last_seen_at, created_at, updated_at',
+        )
+        .order('updated_at', { ascending: false }),
+      supabase.from('profiles').select('id, email, display_name, avatar_url, role'),
+    ])
+
+  if (deviceError) {
+    if (/row-level security|permission/i.test(deviceError.message)) {
+      throw new AdminError(
+        'Only administrators can read Lumina users. Apply features/migration/lumina_desktop_admin.sql in Supabase.',
+      )
+    }
+    if (/does not exist|schema cache/i.test(deviceError.message)) {
+      return []
+    }
+    throw new AdminError(deviceError.message)
   }
 
-  const luminaOnlyMembers: Member[] = []
-  for (const [, list] of unmatchedByKey.entries()) {
+  interface ProfileLite {
+    id: string
+    email: string | null
+    display_name: string | null
+    avatar_url: string | null
+    role: string | null
+  }
+
+  const profiles = (profileRows ?? []) as ProfileLite[]
+  const profileById = new Map<string, ProfileLite>()
+  const profileByEmail = new Map<string, ProfileLite>()
+  for (const p of profiles) {
+    profileById.set(p.id, p)
+    const clean = p.email?.trim().toLowerCase()
+    if (clean) profileByEmail.set(clean, p)
+  }
+
+  const devices = (desktopDeviceRows ?? []) as DesktopDeviceRow[]
+  const grouped = new Map<string, DesktopDeviceRow[]>()
+
+  for (const dev of devices) {
+    const linkedProfile = dev.user_id ? profileById.get(dev.user_id) : undefined
+    const cleanEmail =
+      dev.email?.trim().toLowerCase() || linkedProfile?.email?.trim().toLowerCase() || ''
+    // Skip anonymous `pending` checkout clicks that never entered an email or completed payment.
+    if (!cleanEmail && dev.status !== 'active') continue
+    const key = cleanEmail || `device:${dev.device_id}`
+    const list = grouped.get(key) ?? []
+    list.push(dev)
+    grouped.set(key, list)
+  }
+
+  const pickBestDevice = (list: DesktopDeviceRow[]): DesktopDeviceRow => {
+    const active = list.find((d) => d.status === 'active')
+    return active ?? list[0]
+  }
+
+  const users: LuminaUser[] = []
+  for (const [, list] of grouped.entries()) {
     const best = pickBestDevice(list)
-    if (!best) continue
-    const email = best.email?.trim().toLowerCase() || null
-    luminaOnlyMembers.push({
-      id: `lumina:${best.device_id}`,
+    const linkedProfile =
+      (best.user_id ? profileById.get(best.user_id) : undefined) ??
+      (best.email ? profileByEmail.get(best.email.trim().toLowerCase()) : undefined)
+    const email =
+      best.email?.trim().toLowerCase() || linkedProfile?.email?.trim().toLowerCase() || null
+    const deviceIds = Array.from(new Set(list.map((d) => d.device_id)))
+
+    // Pick the most recent activity timestamp across all devices for this user
+    const latestSeen = list.reduce<string | null>((acc, dev) => {
+      const candidate = dev.last_seen_at ?? dev.updated_at ?? null
+      if (!candidate) return acc
+      if (!acc) return candidate
+      return Date.parse(candidate) > Date.parse(acc) ? candidate : acc
+    }, null)
+
+    const earliestCreated = list.reduce<string | null>((acc, dev) => {
+      if (!dev.created_at) return acc
+      if (!acc) return dev.created_at
+      return Date.parse(dev.created_at) < Date.parse(acc) ? dev.created_at : acc
+    }, null)
+
+    users.push({
+      id: email ? `lumina:${email}` : `lumina:${best.device_id}`,
       email,
-      display_name: email ? email.split('@')[0] : `Lumina Device (${best.device_id.slice(0, 12)})`,
-      avatar_url: null,
+      display_name:
+        linkedProfile?.display_name ||
+        (email ? email.split('@')[0] : `Lumina Device (${best.device_id.slice(0, 12)})`),
+      avatar_url: linkedProfile?.avatar_url ?? null,
+      device_id: best.device_id,
+      device_ids: deviceIds,
+      device_count: deviceIds.length,
       tier: best.tier ?? 'free',
-      role: 'user',
-      is_suspended: false,
-      suspended_reason: null,
-      suspended_at: null,
+      status: best.status ?? 'pending',
       tokens_remaining: best.tokens_remaining ?? 0,
-      last_sign_in_at: best.last_seen_at ?? best.updated_at ?? null,
-      joined_at: best.created_at ?? null,
-      subscription_status: best.status ?? 'pending',
-      current_period_start: best.created_at ?? null,
       current_period_end: best.current_period_end ?? null,
-      cancel_at_period_end: best.status === 'canceled',
-      product: 'lumina',
-      has_tabula: false,
-      has_lumina: true,
-      is_lumina_only: true,
-      lumina_device_id: best.device_id,
-      lumina_device_count: list.length,
-      lumina_tier: best.tier ?? 'free',
-      lumina_status: best.status ?? 'pending',
-      lumina_tokens_remaining: best.tokens_remaining ?? 0,
-      lumina_period_end: best.current_period_end ?? null,
-      lumina_last_seen_at: best.last_seen_at ?? best.updated_at ?? null,
+      last_seen_at: latestSeen,
+      created_at: earliestCreated,
+      has_tabula: Boolean(linkedProfile),
+      is_admin: linkedProfile?.role === 'admin',
     })
   }
 
-  return [...tabulaMembers, ...luminaOnlyMembers].sort((a, b) => {
-    const ta = a.joined_at ? Date.parse(a.joined_at) : 0
-    const tb = b.joined_at ? Date.parse(b.joined_at) : 0
+  return users.sort((a, b) => {
+    const ta = a.last_seen_at ? Date.parse(a.last_seen_at) : a.created_at ? Date.parse(a.created_at) : 0
+    const tb = b.last_seen_at ? Date.parse(b.last_seen_at) : b.created_at ? Date.parse(b.created_at) : 0
     return tb - ta
   })
 }

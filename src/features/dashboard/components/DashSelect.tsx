@@ -59,7 +59,7 @@ export function DashSelect<T extends string | number = string>({
     if (!triggerEl) return
     const rect = triggerEl.getBoundingClientRect()
     const menuEl = menuRef.current
-    const width = Math.max(rect.width, 180)
+    const width = Math.max(rect.width, size === 'sm' ? 124 : 180)
     const menuHeight = menuEl?.offsetHeight || Math.min(options.length * 36 + 12, 260)
 
     let left = rect.left
@@ -82,7 +82,7 @@ export function DashSelect<T extends string | number = string>({
       maxWidth: `${Math.min(340, window.innerWidth - 20)}px`,
       zIndex: 10050,
     })
-  }, [options.length])
+  }, [options.length, size])
 
   useLayoutEffect(() => {
     if (!open) return

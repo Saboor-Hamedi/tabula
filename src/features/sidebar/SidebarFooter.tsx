@@ -7,7 +7,6 @@ import {
   ActivityIcon,
   ArrowRightIcon,
   MoonIcon,
-  SettingsIcon,
   SparklesIcon,
   SunIcon,
   UserIcon,
@@ -19,20 +18,17 @@ import { UsageQuotaCard } from '../billing/UsageQuotaCard'
 export interface SidebarFooterProps {
   compact?: boolean
   mode?: 'workspace' | 'dashboard'
-  onOpenSettings?: () => void
 }
 
 /**
  * Shared Sidebar Footer (used in both Workspace and Dashboard).
  *
- * ChatGPT-style bottom-left account control: always shows the user's profile,
- * plan badge, usage quota, theme toggle, billing/upgrade, and role-gated Admin
- * tools (hidden from regular users so the workspace stays super clean).
+ * Unified bottom-left account control: shows the user's profile, plan badge,
+ * usage quota, theme toggle, billing/upgrade, and role-gated navigation.
  */
 export function SidebarFooter({
   compact = false,
   mode = 'workspace',
-  onOpenSettings,
 }: SidebarFooterProps = {}) {
   const { navigate } = useRouter()
   const user = useAuthUser()
@@ -143,35 +139,18 @@ export function SidebarFooter({
               <span>Open Workspace</span>
             </button>
           ) : isAdmin ? (
-            <>
-              <button
-                type="button"
-                className="account-menu-item"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false)
-                  navigate(userPath('/app', userSlug))
-                }}
-              >
-                <ActivityIcon size={13} />
-                <span>Admin Console</span>
-              </button>
-
-              {onOpenSettings ? (
-                <button
-                  type="button"
-                  className="account-menu-item"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false)
-                    onOpenSettings()
-                  }}
-                >
-                  <SettingsIcon size={13} />
-                  <span>Admin Settings</span>
-                </button>
-              ) : null}
-            </>
+            <button
+              type="button"
+              className="account-menu-item"
+              role="menuitem"
+              onClick={() => {
+                setMenuOpen(false)
+                navigate(userPath('/app', userSlug))
+              }}
+            >
+              <ActivityIcon size={13} />
+              <span>Admin Console</span>
+            </button>
           ) : null}
 
           <button
@@ -260,7 +239,6 @@ export function SidebarFooter({
               type="button"
               className="sidebar-account-trigger"
               onClick={() => setMenuOpen(!menuOpen)}
-              title={`${displayName} (${user.email})`}
               aria-label={`Account menu for ${displayName}`}
               aria-expanded={menuOpen}
             >
@@ -282,22 +260,6 @@ export function SidebarFooter({
                 </>
               ) : null}
             </button>
-
-            {!compact && isAdmin && onOpenSettings ? (
-              <button
-                type="button"
-                className="sidebar-settings-inline-btn"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  setMenuOpen(false)
-                  onOpenSettings()
-                }}
-                title="Admin Settings"
-                aria-label="Open admin settings"
-              >
-                <SettingsIcon size={14} />
-              </button>
-            ) : null}
           </div>
         ) : (
           <div className="sidebar-account-bar">

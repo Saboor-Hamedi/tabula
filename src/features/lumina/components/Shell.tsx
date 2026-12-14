@@ -5,7 +5,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery, useRouter } from '../../../core/router'
 import { useIsAdmin } from '../../auth/useProfile'
 import { CheckIcon, FileIcon, PlusIcon, SparklesIcon } from '../../common/Icons'
-import { Header } from '../../header/Header'
 import {
   fetchLuminaDocsMap,
   getCachedLuminaDocsMap,
@@ -95,8 +94,6 @@ export function Shell({
 
   return (
     <div className="lumina-docs-root">
-      <Header variant="page" />
-
       {mobileNavOpen ? (
         <div
           className="lumina-mobile-backdrop"

@@ -96,7 +96,6 @@ export function Account({
         aria-expanded={open}
         aria-haspopup="menu"
         aria-label={isAuthenticated ? 'Account & navigation menu' : 'Navigation & sign in menu'}
-        title={isAuthenticated ? (email ?? name) : 'Menu & Sign in'}
       >
         {isAuthenticated ? (
           avatarUrl ? (

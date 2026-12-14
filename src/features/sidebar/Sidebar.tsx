@@ -60,7 +60,7 @@ export function Sidebar({
   onSelectSessionComplete,
 }: SidebarProps) {
   const { sessions, activeSession, upload, uploadQueue } = useSessionState()
-  const { selectSession, uploadFiles, newChat, clearAllLocalData, openSettings } = useSessionActions()
+  const { selectSession, uploadFiles, newChat, clearAllLocalData } = useSessionActions()
   const { usage } = useUsageStatus()
   const trialExpired = Boolean(usage?.trialExpired)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -236,7 +236,7 @@ export function Sidebar({
           </div>
         </div>
 
-        <SidebarFooter compact onOpenSettings={openSettings} />
+        <SidebarFooter compact />
       </aside>
     )
   }
@@ -464,7 +464,7 @@ export function Sidebar({
         </div>
       ) : null}
 
-      <SidebarFooter onOpenSettings={openSettings} />
+      <SidebarFooter />
     </aside>
   )
 }

@@ -14,7 +14,6 @@ import {
   ShareIcon,
   TrashIcon,
 } from '../../common/Icons'
-import { Header } from '../../header/Header'
 import { Footer } from '../../landing/components/Footer'
 import {
   deletePost,
@@ -210,8 +209,6 @@ export function Article() {
 
   return (
     <div className="shell-frame">
-      <Header />
-
       <article className="post-page">
         <div className="post-article">
           {loading ? (

@@ -28,9 +28,6 @@ import { SheetPicker } from './upload/SheetPicker'
 const ReportView = lazy(() =>
   import('./report/ReportView').then((module) => ({ default: module.ReportView })),
 )
-const SettingsModal = lazy(() =>
-  import('./settings/SettingsModal').then((module) => ({ default: module.SettingsModal })),
-)
 const SpreadsheetModal = lazy(() =>
   import('./spreadsheet/SpreadsheetModal').then((module) => ({
     default: module.SpreadsheetModal,
@@ -69,7 +66,6 @@ export function AppShell() {
     activeSession,
     sidebarOpen,
     panelOpen,
-    settingsOpen,
     reportOpen,
     sheetPicker,
     clearChatConfirmOpen,
@@ -85,7 +81,6 @@ export function AppShell() {
     exportTranscript,
     setSidebarOpen,
     toggleSidebar,
-    openSettings,
     cancelClearChat,
     confirmClearChat,
     closeSpreadsheet,
@@ -211,7 +206,7 @@ export function AppShell() {
     exportTranscript,
     toggleSidebar,
     togglePanel: () => (panelOpen ? closePanel() : openPanel('notes')),
-    openSettings,
+    openSettings: () => {},
     newChat,
   })
   const { updateReady, applyUpdate } = useServiceWorkerUpdate()
@@ -408,11 +403,6 @@ export function AppShell() {
         </nav>
       ) : null}
 
-      {settingsOpen ? (
-        <Suspense fallback={null}>
-          <SettingsModal />
-        </Suspense>
-      ) : null}
       {reportOpen ? (
         <Suspense fallback={null}>
           <ReportView />

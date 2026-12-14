@@ -2,7 +2,6 @@ import { useEffect, useRef } from 'react'
 import { useRouter } from '../../../core/router'
 import { ROUTES, userPath } from '../../../core/router/paths'
 import { useAuthUser, useUserSlug } from '../../auth/useProfile'
-import { Header } from '../../header/Header'
 import { Comparison } from '../components/Comparison'
 import { Cta } from '../components/Cta'
 import { Features } from '../components/Features'
@@ -31,10 +30,6 @@ export function FeaturesPage() {
 
   const isSignedInAccount = Boolean(user && !user.is_anonymous)
 
-  const navigateToAuth = (mode: 'signin' | 'signup' = 'signin') => {
-    navigate(mode === 'signup' ? ROUTES.signUp : ROUTES.signIn)
-  }
-
   const navigateToWorkspace = () => {
     navigate(isSignedInAccount ? userPath('/workspace', userSlug) : ROUTES.workspace)
   }
@@ -46,12 +41,6 @@ export function FeaturesPage() {
 
   return (
     <div ref={pageRef} className="landing-page">
-      <Header
-        variant="page"
-        onSignIn={() => navigateToAuth('signin')}
-        onSignUp={() => navigateToAuth('signup')}
-      />
-
       <Hero
         variant="features"
         isAuthenticated={isSignedInAccount}

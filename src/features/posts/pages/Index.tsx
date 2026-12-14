@@ -3,7 +3,6 @@ import { useQuery, useRouter } from '../../../core/router'
 import { postPath, ROUTES } from '../../../core/router/paths'
 import { useIsAdmin } from '../../auth/useProfile'
 import { PlusIcon } from '../../common/Icons'
-import { Header } from '../../header/Header'
 import { Footer } from '../../landing/components/Footer'
 import { Hero } from '../../landing/components/hero'
 import { Feed } from '../components/Feed'
@@ -23,7 +22,7 @@ export interface InsightsProps {
   onSignUp?: () => void
 }
 
-export function Insights({ initialTag = null, onSignIn, onSignUp }: InsightsProps) {
+export function Insights({ initialTag = null }: InsightsProps) {
   const { navigate } = useRouter()
   const isAdmin = useIsAdmin()
   const query = useQuery()
@@ -77,8 +76,6 @@ export function Insights({ initialTag = null, onSignIn, onSignUp }: InsightsProp
 
   return (
     <div className="shell-frame">
-      <Header onSignIn={onSignIn} onSignUp={onSignUp} />
-
       <Hero variant="posts" scrollTo={scrollTo} actionSlot={heroActions} />
 
       <main id="posts-feed" className="insights-body" style={{ flex: 1 }}>

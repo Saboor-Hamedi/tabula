@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { Link } from '../../../core/router'
 import { ROUTES } from '../../../core/router/paths'
 import { formatCount } from '../../../core/utils/format'
@@ -55,8 +55,9 @@ export function LuminaManager() {
   const [postsLoading, setPostsLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [postQuery, setPostQuery] = useState('')
+  const deferredPostQuery = useDeferredValue(postQuery)
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(8)
+  const [pageSize, setPageSize] = useState(10)
   const [editingPost, setEditingPost] = useState<LuminaPost | null>(null)
   const [creatingPost, setCreatingPost] = useState(false)
   const [confirmDeletePostId, setConfirmDeletePostId] = useState<string | null>(null)
@@ -122,7 +123,7 @@ export function LuminaManager() {
   }, [posts])
 
   const filteredPosts = useMemo(() => {
-    const term = postQuery.trim().toLowerCase()
+    const term = deferredPostQuery.trim().toLowerCase()
     return posts.filter((post) => {
       if (statusFilter !== 'all' && post.status !== statusFilter) return false
       if (!term) return true
@@ -130,11 +131,11 @@ export function LuminaManager() {
         .filter(Boolean)
         .some((field) => String(field).toLowerCase().includes(term))
     })
-  }, [posts, statusFilter, postQuery])
+  }, [posts, statusFilter, deferredPostQuery])
 
   useEffect(() => {
     setPage(1)
-  }, [statusFilter, postQuery, pageSize])
+  }, [statusFilter, deferredPostQuery, pageSize])
 
   const totalPages = Math.max(1, Math.ceil(filteredPosts.length / pageSize))
   const safePage = Math.min(page, totalPages)
@@ -259,7 +260,7 @@ export function LuminaManager() {
               ) : null}
             </div>
             <span className="dash-panel-note">
-              Full CRUD for Lumina release posts (`public.lumina_posts`) and documentation pages (`public.lumina_docs`).
+              Manage Lumina release posts, changelogs, and documentation pages.
             </span>
           </div>
 
@@ -371,18 +372,16 @@ export function LuminaManager() {
               </div>
             </div>
 
-            {postsLoading ? (
-              <p className="dash-table-empty">Loading Lumina posts…</p>
-            ) : filteredPosts.length === 0 ? (
-              <div className="dash-table-empty">
-                <p>
+            <div className="dash-insight-body">
+              {postsLoading ? (
+                <div className="dash-insight-empty">Loading Lumina posts…</div>
+              ) : filteredPosts.length === 0 ? (
+                <div className="dash-insight-empty">
                   {posts.length === 0
-                    ? 'No Lumina posts published yet. Click “Create Lumina Post” to write your first release update, guide, or announcement.'
+                    ? 'No Lumina posts published yet. Click “Create Lumina Post” to write your first release update or guide.'
                     : 'No Lumina posts match your filter or search.'}
-                </p>
-              </div>
-            ) : (
-              <>
+                </div>
+              ) : (
                 <ul className="dash-insight-list">
                   {pagedPosts.map((post) => (
                     <li className="dash-insight" key={post.id}>
@@ -479,18 +478,18 @@ export function LuminaManager() {
                     </li>
                   ))}
                 </ul>
+              )}
+            </div>
 
-                <Pagination
-                  page={safePage}
-                  pageSize={pageSize}
-                  totalItems={filteredPosts.length}
-                  onPageChange={setPage}
-                  onPageSizeChange={setPageSize}
-                  pageSizeOptions={[8, 15, 30]}
-                  itemLabel="Lumina posts"
-                />
-              </>
-            )}
+            <Pagination
+              page={safePage}
+              pageSize={pageSize}
+              totalItems={filteredPosts.length}
+              onPageChange={setPage}
+              onPageSizeChange={setPageSize}
+              pageSizeOptions={[10, 25, 50]}
+              itemLabel="Lumina posts"
+            />
           </>
         ) : (
           /* DOCUMENTATION CRUD VIEW (`public.lumina_docs`) */
@@ -499,7 +498,7 @@ export function LuminaManager() {
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <FileIcon size={13} />
                 <span className="dash-panel-note">
-                  Edit any `/lumina` documentation page or add new pages directly to `public.lumina_docs`.
+                  Edit any documentation page or add new pages for Lumina.
                 </span>
               </div>
 
