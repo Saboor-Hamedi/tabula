@@ -10,7 +10,6 @@ import {
   CopyIcon,
   DownloadIcon,
   EllipsisIcon,
-  FileIcon,
   PencilIcon,
   PlayIcon,
   RefreshIcon,
@@ -59,7 +58,6 @@ export function GlobalActionsDropdown({
   message,
   datasetName = null,
   onCopyResponse,
-  onSaveToNotes,
   code = '',
   isExecutable = false,
   isEditing = false,
@@ -79,7 +77,6 @@ export function GlobalActionsDropdown({
   const sessionState = useContext(SessionStateContext)
   const sessionActions = useContext(SessionActionsContext)
   const [copied, setCopied] = useState(false)
-  const [savedNote, setSavedNote] = useState(false)
   const [exportingFormat, setExportingFormat] = useState<'pdf' | 'docx' | 'txt' | null>(null)
 
   const resolveExportPayload = (): { session: Session; exportMessages: ChatMessage[] } => {
@@ -149,17 +146,6 @@ export function GlobalActionsDropdown({
     } catch {
       setCopied(false)
     }
-  }
-
-  const handleSaveNotes = () => {
-    if (onSaveToNotes) {
-      onSaveToNotes()
-    } else if (sessionActions) {
-      const noteText = stdout?.trim() || code.trim()
-      if (noteText) sessionActions.saveToNotes(noteText)
-    }
-    setSavedNote(true)
-    window.setTimeout(() => setSavedNote(false), 1800)
   }
 
   const handleExportPdf = async () => {
@@ -245,20 +231,12 @@ export function GlobalActionsDropdown({
       onSelect: () => void handleCopy(),
     })
   } else {
-    items.push(
-      {
-        key: 'copy',
-        label: copied ? 'Copied' : 'Copy text',
-        icon: copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />,
-        onSelect: () => void handleCopy(),
-      },
-      {
-        key: 'note',
-        label: savedNote ? 'Saved to Notes' : 'Save to Notes',
-        icon: savedNote ? <CheckIcon size={12} /> : <FileIcon size={12} />,
-        onSelect: handleSaveNotes,
-      },
-    )
+    items.push({
+      key: 'copy',
+      label: copied ? 'Copied' : 'Copy text',
+      icon: copied ? <CheckIcon size={12} /> : <CopyIcon size={12} />,
+      onSelect: () => void handleCopy(),
+    })
   }
 
   if (variant === 'response') {

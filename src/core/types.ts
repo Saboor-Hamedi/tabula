@@ -160,8 +160,8 @@ export interface ToolTraceEntry {
   finishedAt: number | null
 }
 
-/** Tabs of the right-hand inspector. */
-export type PanelTab = 'file' | 'notes' | 'python' | 'trace'
+/** Tabs of the right-hand studio & inspector. */
+export type PanelTab = 'studio' | 'trace'
 
 export type UploadPhase = 'idle' | 'reading' | 'ingesting' | 'done' | 'error'
 

@@ -151,7 +151,7 @@ export function CommandPalette({ open, onClose, onOpenShortcuts }: CommandPalett
       label: panelOpen ? 'Close Studio panel' : 'Open Studio panel',
       hint: 'Data · Notes · Activity',
       icon: <ActivityIcon size={14} />,
-      run: () => (panelOpen ? closePanel() : openPanel('file')),
+      run: () => (panelOpen ? closePanel() : openPanel('studio')),
     })
 
     list.push({

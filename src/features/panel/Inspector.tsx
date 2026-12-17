@@ -1,20 +1,14 @@
-import { getWorkspaceScope, stickyNotesStorageKey } from '../../core/storage/scope'
 import { formatCount } from '../../core/utils/format'
 import type { PanelTab } from '../../core/types'
-import { useAuthUser } from '../auth/useProfile'
 import { EmptyPlaceholder } from '../common/EmptyPlaceholder'
 import {
   ActivityIcon,
-  DatabaseIcon,
-  FileIcon,
   PanelRightIcon,
   SparklesIcon,
 } from '../common/Icons'
 import { useSessionActions, useSessionState } from '../SessionProvider'
-import { StickyBoard } from '../theme'
 import { TraceEntry } from '../trace/TraceEntry'
-import { FilePanel } from './FilePanel'
-import { PythonPanel } from './PythonPanel'
+import { StudioPanel } from './StudioPanel'
 
 export interface InspectorProps {
   collapsed?: boolean
@@ -22,17 +16,15 @@ export interface InspectorProps {
   onSwitchToChat?: () => void
 }
 
-const STUDIO_RAIL_TABS: Array<{ tab: PanelTab; label: string; icon: typeof DatabaseIcon }> = [
-  { tab: 'file', label: 'Data', icon: DatabaseIcon },
-  { tab: 'notes', label: 'Notes', icon: FileIcon },
-  { tab: 'python', label: 'Results', icon: SparklesIcon },
+const STUDIO_RAIL_TABS: Array<{ tab: PanelTab; label: string; icon: typeof SparklesIcon }> = [
+  { tab: 'studio', label: 'Studio', icon: SparklesIcon },
   { tab: 'trace', label: 'Activity', icon: ActivityIcon },
 ]
 
 export function Inspector({
   collapsed = false,
   onToggle,
-  onSwitchToChat: _onSwitchToChat,
+  onSwitchToChat,
 }: InspectorProps = {}) {
   const {
     panelTab,
@@ -40,12 +32,10 @@ export function Inspector({
     activeSession,
     isStreaming,
     streamingSessionId,
-    notesVersion,
   } = useSessionState()
   const { setPanelTab, openPanel } = useSessionActions()
 
-  const user = useAuthUser()
-  const notesStorageKey = stickyNotesStorageKey(getWorkspaceScope(user?.id ?? null))
+  const activeTab: PanelTab = panelTab === 'trace' ? 'trace' : 'studio'
   const streamingHere = isStreaming && streamingSessionId === activeSession?.id
 
   if (collapsed) {
@@ -69,7 +59,7 @@ export function Inspector({
             <button
               key={tab}
               type="button"
-              className={`sidebar-rail-icon-btn is-rail-tab ${panelTab === tab ? 'is-active' : ''}`}
+              className={`sidebar-rail-icon-btn is-rail-tab ${activeTab === tab ? 'is-active' : ''}`}
               onClick={() => openPanel(tab)}
               title={label}
               aria-label={`Open ${label}`}
@@ -83,7 +73,7 @@ export function Inspector({
   }
 
   return (
-    <aside className="inspector" aria-label="Inspector">
+    <aside className="inspector" aria-label="Studio">
       <div className="inspector-head">
         {onToggle ? (
           <button
@@ -100,35 +90,17 @@ export function Inspector({
           <button
             type="button"
             role="tab"
-            aria-selected={panelTab === 'file'}
-            className={`inspector-tab ${panelTab === 'file' ? 'is-active' : ''}`}
-            onClick={() => setPanelTab('file')}
+            aria-selected={activeTab === 'studio'}
+            className={`inspector-tab ${activeTab === 'studio' ? 'is-active' : ''}`}
+            onClick={() => setPanelTab('studio')}
           >
-            Data
+            Studio
           </button>
           <button
             type="button"
             role="tab"
-            aria-selected={panelTab === 'notes'}
-            className={`inspector-tab ${panelTab === 'notes' ? 'is-active' : ''}`}
-            onClick={() => setPanelTab('notes')}
-          >
-            Notes
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={panelTab === 'python'}
-            className={`inspector-tab ${panelTab === 'python' ? 'is-active' : ''}`}
-            onClick={() => setPanelTab('python')}
-          >
-            Results
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={panelTab === 'trace'}
-            className={`inspector-tab ${panelTab === 'trace' ? 'is-active' : ''}`}
+            aria-selected={activeTab === 'trace'}
+            className={`inspector-tab ${activeTab === 'trace' ? 'is-active' : ''}`}
             onClick={() => setPanelTab('trace')}
           >
             Activity
@@ -136,42 +108,35 @@ export function Inspector({
         </div>
       </div>
 
+      {/* Keep Studio mounted and switch via display so tab switching is 0ms instant and preserves audio/card state */}
       <div
-        key={panelTab}
-        className={`inspector-body workspace-pane-transition ${
-          panelTab === 'file'
-            ? 'is-file-tab'
-            : panelTab === 'python'
-            ? 'is-python-tab'
-            : panelTab === 'notes'
-            ? 'is-notes-tab'
-            : ''
-        }`}
+        className="inspector-body is-studio-tab"
+        style={{ display: activeTab === 'studio' ? undefined : 'none' }}
       >
-        {panelTab === 'file' ? (
-          <FilePanel />
-        ) : panelTab === 'notes' ? (
-          <StickyBoard key={`${notesStorageKey}:${notesVersion}`} storageKey={notesStorageKey} />
-        ) : panelTab === 'python' ? (
-          <PythonPanel />
-        ) : traces.length === 0 ? (
-          <EmptyPlaceholder
-            icon={<ActivityIcon size={17} />}
-            title="No activity yet"
-            description="Steps taken to query and summarize your data appear here."
-          />
-        ) : (
-          <div className="trace-list">
-            <div className="trace-list-meta">
-              <span>{formatCount(traces.length)} operations</span>
-              {streamingHere && <span className="trace-pulse">Active</span>}
-            </div>
-            {traces.map((trace) => (
-              <TraceEntry key={trace.id} entry={trace} />
-            ))}
-          </div>
-        )}
+        <StudioPanel onSwitchToChat={onSwitchToChat} />
       </div>
+
+      {activeTab === 'trace' ? (
+        <div className="inspector-body">
+          {traces.length === 0 ? (
+            <EmptyPlaceholder
+              icon={<ActivityIcon size={17} />}
+              title="No activity yet"
+              description="Steps taken to analyze and summarize your files appear here."
+            />
+          ) : (
+            <div className="trace-list">
+              <div className="trace-list-meta">
+                <span>{formatCount(traces.length)} operations</span>
+                {streamingHere && <span className="trace-pulse">Active</span>}
+              </div>
+              {traces.map((trace) => (
+                <TraceEntry key={trace.id} entry={trace} />
+              ))}
+            </div>
+          )}
+        </div>
+      ) : null}
     </aside>
   )
 }

@@ -213,7 +213,7 @@ export function AppShell() {
   useKeyboardShortcuts({
     exportTranscript,
     toggleSidebar,
-    togglePanel: () => (panelOpen ? closePanel() : openPanel('notes')),
+    togglePanel: () => (panelOpen ? closePanel() : openPanel('studio')),
     openSettings: () => {},
     newChat,
   })

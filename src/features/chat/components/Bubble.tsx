@@ -124,7 +124,7 @@ export const Bubble = memo(function Bubble({
   busy,
   datasetName = null,
 }: MessageBubbleProps) {
-  const { editFigure, sendMessage, saveToNotes } = useSessionActions()
+  const { editFigure, sendMessage } = useSessionActions()
   const sessionState = useContext(SessionStateContext)
   const isAdmin = useIsAdmin()
   const [composing, setComposing] = useState(false)
@@ -143,10 +143,6 @@ export const Bubble = memo(function Bubble({
 
   const handleCopy = async () => {
     await copyRichAnswer(bodyRef.current, content)
-  }
-
-  const handleSaveToNotes = () => {
-    saveToNotes(content)
   }
 
   const handleSaveFullReport = useCallback(async () => {
@@ -551,7 +547,6 @@ export const Bubble = memo(function Bubble({
               message={message}
               datasetName={datasetName}
               onCopyResponse={handleCopy}
-              onSaveToNotes={handleSaveToNotes}
             />
           </div>
         </div>

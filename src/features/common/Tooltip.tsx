@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 export interface TooltipProps {
@@ -90,7 +90,34 @@ function computePosition(
 export function GlobalTooltipHost() {
   const [tip, setTip] = useState<ActiveTooltip | null>(null)
   const targetRef = useRef<HTMLElement | null>(null)
+  const tipRef = useRef<HTMLDivElement | null>(null)
   const timerRef = useRef<number | null>(null)
+
+  // Clamp the rendered tooltip strictly inside the viewport so right-edge or
+  // left-edge buttons never clip or wrap text vertically.
+  useLayoutEffect(() => {
+    if (!tip || !tipRef.current) return
+    const el = tipRef.current
+    el.style.left = `${tip.x}px`
+    el.style.top = `${tip.y}px`
+    const rect = el.getBoundingClientRect()
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    let dx = 0
+    let dy = 0
+    if (rect.right > vw - VIEWPORT_MARGIN) {
+      dx = vw - VIEWPORT_MARGIN - rect.right
+    } else if (rect.left < VIEWPORT_MARGIN) {
+      dx = VIEWPORT_MARGIN - rect.left
+    }
+    if (rect.bottom > vh - VIEWPORT_MARGIN) {
+      dy = vh - VIEWPORT_MARGIN - rect.bottom
+    } else if (rect.top < VIEWPORT_MARGIN) {
+      dy = VIEWPORT_MARGIN - rect.top
+    }
+    if (dx !== 0) el.style.left = `${tip.x + dx}px`
+    if (dy !== 0) el.style.top = `${tip.y + dy}px`
+  }, [tip])
 
   useEffect(() => {
     const clearTimer = () => {
@@ -215,6 +242,7 @@ export function GlobalTooltipHost() {
 
   return createPortal(
     <div
+      ref={tipRef}
       role="tooltip"
       className={`tabula-tooltip is-${tip.placement}`}
       style={{ left: `${tip.x}px`, top: `${tip.y}px` }}

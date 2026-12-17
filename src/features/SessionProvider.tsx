@@ -24,7 +24,6 @@ import {
   runPython,
   resetPythonEngine,
   subscribePythonStatus,
-  preloadPythonEngine,
   type PythonExecutionResult,
   type PythonStatus,
 } from "../core/python";
@@ -343,7 +342,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [panelOpen, setPanelOpenState] = useState(() => getPanelOpen(true));
-  const [panelTab, setPanelTabState] = useState<PanelTab>("notes");
+  const [panelTab, setPanelTabState] = useState<PanelTab>("studio");
   const [sidebarOpen, setSidebarOpenState] = useState(() =>
     getSidebarOpen(true),
   );
@@ -2094,17 +2093,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const openReport = useCallback(() => setReportOpen(true), []);
   const closeReport = useCallback(() => setReportOpen(false), []);
 
-  const openPanel = useCallback((tab: PanelTab = "notes") => {
+  const openPanel = useCallback((tab: PanelTab = "studio") => {
     setPanelTabState(tab);
     setPanelOpenState(true);
     savePanelOpen(true);
-    if (tab === 'python') preloadPythonEngine();
   }, []);
 
   const saveToNotes = useCallback(
     (text: string) => {
       addNoteToBoard(text, 'butter', notesStorageKey);
-      setPanelTabState("notes");
+      setPanelTabState("studio");
       setPanelOpenState(true);
       savePanelOpen(true);
     },
@@ -2163,7 +2161,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setPanelTabState(tab);
     setPanelOpenState(true);
     savePanelOpen(true);
-    if (tab === 'python') preloadPythonEngine();
   }, []);
 
   const setSidebarOpen = useCallback((open: boolean, persist = true) => {
