@@ -81,8 +81,8 @@ export const STUDIO_TEMPLATES: readonly StudioTemplate[] = [
     subtitle: '8–10 slides + speaker notes',
     category: 'reports',
     kind: 'slides',
-    buildBody: ({ hasDocs, hasTables, focus }) =>
-      `Create an 8-slide Presentation Deck${focus ? ` on: ${focus}` : ''}. Format each slide as its own \`## Slide N: <Title>\` section and **interleave visuals, Markdown tables, and explanations slide-by-slide** (NEVER put all figures at the top before the slides). Mix formats naturally across the deck: include concise narrative + 3–4 sharp bullets on every slide, clean Markdown data/comparison tables on 2–3 slides, and inline Mermaid diagrams${hasTables ? ' or charts' : ''} placed *inside* the specific slides they illustrate, plus brief **Speaker Notes** under each slide${hasDocs ? ' with exact page citations' : ''}.`,
+    buildBody: ({ hasDocs, focus }) =>
+      `Create an 8-slide Presentation Deck${focus ? ` on: ${focus}` : ''}. Format each slide as its own \`## Slide N: <Title>\` section and **interleave visuals, Markdown tables, and explanations slide-by-slide** (NEVER put all figures at the top before the slides). Every slide MUST fit cleanly on one 16:9 screen with ZERO scrolling: keep each slide concise (3–4 short bullets max, compact 3–4 column × 4–5 row tables, compact 4–6 node diagrams). Do NOT put page number citations on the slides themselves; place brief **Speaker Notes** under each slide${hasDocs ? ' (you may note page references in Speaker Notes only)' : ''}.`,
   },
   {
     id: 'risks-actions',
@@ -404,4 +404,312 @@ export function extractFlashcardsFromMessages(messages: ChatMessage[]): Flashcar
   }
 
   return cards.slice(0, 24)
+}
+
+export interface QuizOption {
+  label: 'A' | 'B' | 'C' | 'D'
+  text: string
+}
+
+export interface QuizQuestion {
+  id: string
+  number: number
+  question: string
+  options: QuizOption[]
+  correctLabel: 'A' | 'B' | 'C' | 'D' | null
+  explanation: string
+  sourceMessageId: string
+}
+
+export interface SlideItem {
+  index: number
+  title: string
+  bodyMarkdown: string
+  speakerNotes: string
+  imageSrc?: string
+}
+
+/**
+ * Removes inline document page citations (e.g. "(Page 12)", "(Pages 4–6)",
+ * "[p. 14]", "— Page 8") so presentation slides stay clean and executive-ready.
+ */
+export function stripPageCitationsForSlides(text: string): string {
+  return (text || '')
+    // Parenthetical or bracketed page citations: (Page 12), (Pages 4-6), (p. 12; pp. 14-15), [Page 3]
+    .replace(
+      /\s*[([][^()[\]]*?\b(?:pages?|pp?\.)\s*\d+(?:\s*[-–—]\s*\d+)?[^()[\]]*?[)\]]/gi,
+      '',
+    )
+    // Markdown links pointing to tabula doc pages
+    .replace(/\[([^\]]*?(?:pages?|pp?\.)\s*\d+[^\]]*)\]\(https:\/\/tabula\.doc\/page\/[^)]+\)/gi, '')
+    // Trailing/inline bare citations like "— Page 12" or ", p. 4" or "Pages 4-6"
+    .replace(/(?:\s*[,;—–-]\s*|\s+)\*{0,2}(?:pages?|pp?\.)\s*\d+(?:\s*[-–—]\s*\d+)?\*{0,2}\b/gi, '')
+    // Clean up empty punctuation artifacts left behind
+    .replace(/\(\s*\)|\[\s*\]/g, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/[ \t]+([.,;:!?])/g, '$1')
+    .trim()
+}
+
+/**
+ * Extracts interactive multiple-choice quiz questions and their Answer Key
+ * from assistant messages in the current session.
+ */
+export function extractQuizQuestionsFromMessages(messages: ChatMessage[]): QuizQuestion[] {
+  const assistantMessages = [...messages]
+    .filter((m) => m.role === 'assistant' && !m.error && (m.content?.length ?? 0) > 80)
+    .reverse()
+
+  for (const msg of assistantMessages) {
+    const content = (msg.content || '').replace(/\r\n/g, '\n')
+    // Split off Answer Key section if present
+    const keySplitIdx = content.search(
+      /^#{1,4}\s*(?:Answer\s+Key|Answers)\b|\*{2}(?:Answer\s+Key|Answers):?\*{2}/im,
+    )
+    const bodyPart = keySplitIdx >= 0 ? content.slice(0, keySplitIdx) : content
+    const keyPart = keySplitIdx >= 0 ? content.slice(keySplitIdx) : ''
+
+    // Parse answer key entries across common formats:
+    // - "1. **B** — Explanation..." / "1) B: Explanation..." / "1. **B**"
+    // - "1. Answer: **B** — Explanation..."
+    // - Markdown tables: "| 1 | **B** | Explanation... |"
+    const answersByNum = new Map<number, { label: 'A' | 'B' | 'C' | 'D'; explanation: string }>()
+    if (keyPart) {
+      const keyLines = keyPart.split('\n')
+      for (const rawLine of keyLines) {
+        const trimmed = rawLine.trim()
+        if (!trimmed) continue
+
+        // Table row format: | 1 | **B** | Explanation |
+        if (trimmed.startsWith('|')) {
+          const cells = trimmed
+            .split('|')
+            .map((c) => c.trim())
+            .filter((c) => c.length > 0)
+          if (cells.length >= 2) {
+            const numMatch = /^(?:Q(?:uestion)?\s*)?(\d+)\b/i.exec(cells[0].replace(/[*`]/g, ''))
+            const ansMatch = /^\*{0,2}(?:Answer\s*:\s*)?([ABCD])\b/i.exec(
+              cells[1].replace(/[*`()]/g, '').trim(),
+            )
+            if (numMatch && ansMatch) {
+              const num = Number(numMatch[1])
+              const label = ansMatch[1].toUpperCase() as 'A' | 'B' | 'C' | 'D'
+              const explanation = cells.slice(2).join(' — ').trim()
+              if (Number.isFinite(num)) {
+                answersByNum.set(num, { label, explanation })
+              }
+            }
+          }
+          continue
+        }
+
+        // Standard numbered/bulleted answer key line (linear-time, no overlapping quantifiers)
+        const clean = trimmed.replace(/^[-*]\s+/, '').replace(/^\*\*/, '')
+        const m =
+          /^(?:Q(?:uestion)?\s*)?(\d+)\s*[.):]\s*(?:\*\*\s*)?(?:Answer\s*:\s*)?(?:\*\*\s*)?([ABCD])(?:\*\*)?(?:[.)]|\s*[-—–:]\s*|\s+|$)(.*)$/i.exec(
+            clean,
+          )
+        if (m) {
+          const num = Number(m[1])
+          const label = m[2].toUpperCase() as 'A' | 'B' | 'C' | 'D'
+          const explanation = (m[3] || '').replace(/^\s*[-—–:]\s*/, '').trim()
+          if (Number.isFinite(num)) {
+            answersByNum.set(num, { label, explanation })
+          }
+        }
+      }
+    }
+
+    // Parse numbered questions with A/B/C/D options
+    const questions: QuizQuestion[] = []
+    const lines = bodyPart.split('\n')
+    let currentNum = 0
+    let currentQ: string[] = []
+    let currentOptions: QuizOption[] = []
+    let inlineAns: { label: 'A' | 'B' | 'C' | 'D'; explanation: string } | null = null
+
+    const flushQuestion = () => {
+      if (currentQ.length > 0 && currentOptions.length >= 2) {
+        const num = currentNum || questions.length + 1
+        const ans = answersByNum.get(num) ?? inlineAns
+        const seenLabels = new Set<string>()
+        const uniqueOptions = currentOptions.filter((o) => {
+          if (seenLabels.has(o.label)) return false
+          seenLabels.add(o.label)
+          return true
+        })
+        if (uniqueOptions.length >= 2) {
+          questions.push({
+            id: `${msg.id}-quiz-${num}`,
+            number: num,
+            question: currentQ.join(' ').trim(),
+            options: uniqueOptions,
+            correctLabel: ans?.label ?? null,
+            explanation: ans?.explanation ?? '',
+            sourceMessageId: msg.id,
+          })
+        }
+      }
+      currentNum = 0
+      currentQ = []
+      currentOptions = []
+      inlineAns = null
+    }
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim()
+      if (!line) continue
+
+      // Inline answer right beneath options (e.g. "**Answer:** B — ...")
+      if (currentOptions.length >= 2) {
+        const inlineMatch =
+          /^(?:\*{0,2})(?:Correct\s+)?Answer\s*:?\s*\*{0,2}\s*([ABCD])(?:\*\*)?(?:[.)]|\s*[-—–:]\s*|\s+|$)(.*)$/i.exec(
+            line,
+          )
+        if (inlineMatch) {
+          inlineAns = {
+            label: inlineMatch[1].toUpperCase() as 'A' | 'B' | 'C' | 'D',
+            explanation: (inlineMatch[2] || '').replace(/^\s*[-—–:]\s*/, '').trim(),
+          }
+          continue
+        }
+      }
+
+      const optMatch =
+        /^(?:[-*]\s*)?\*{0,2}([ABCD])\*{0,2}[.)]\*{0,2}\s+(.+)$/.exec(line)
+      if (optMatch && currentQ.length > 0) {
+        currentOptions.push({
+          label: optMatch[1].toUpperCase() as 'A' | 'B' | 'C' | 'D',
+          text: optMatch[2].trim(),
+        })
+        continue
+      }
+
+      const qMatch =
+        /^(?:#{2,4}\s*)?(?:\*{0,2}(?:Question\s*)?(\d+)[.):]\*{0,2})\s+(.+)$/i.exec(line)
+      if (qMatch) {
+        flushQuestion()
+        currentNum = Number(qMatch[1])
+        currentQ = [qMatch[2].trim()]
+        continue
+      }
+
+      if (currentQ.length > 0 && currentOptions.length === 0 && !/^#{1,4}\s/.test(line)) {
+        currentQ.push(line)
+      }
+    }
+    flushQuestion()
+
+    if (questions.length >= 2) {
+      return questions.slice(0, 15)
+    }
+  }
+
+  return []
+}
+
+function collectMessageImages(message: ChatMessage): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  const add = (src: unknown) => {
+    if (typeof src !== 'string') return
+    const clean = src.trim()
+    if (!clean || seen.has(clean)) return
+    if (/^(?:data:image\/|https?:\/\/|blob:|\/)/i.test(clean)) {
+      seen.add(clean)
+      out.push(clean)
+    }
+  }
+  if (Array.isArray(message.codeSteps)) {
+    for (const step of message.codeSteps) {
+      if (Array.isArray(step.images)) {
+        for (const img of step.images) add(img)
+      }
+    }
+  }
+  if (Array.isArray(message.images)) {
+    for (const img of message.images) add(img)
+  }
+  return out
+}
+
+/**
+ * Splits a generated Slide Deck (or report) message into clean presentation slides
+ * with stripped page citations, distributed figures/images, and separate speaker notes.
+ */
+export function extractSlidesFromMessage(message: ChatMessage): SlideItem[] {
+  const content = (message.content || '').replace(/\r\n/g, '\n').trim()
+  if (!content) return []
+
+  const lines = content.split('\n')
+  const rawSlides: Array<{ title: string; lines: string[] }> = []
+  let inFence = false
+
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) inFence = !inFence
+    const slideHeading = !inFence ? /^#{2,3}\s+(.+)$/.exec(line) : null
+    if (slideHeading) {
+      const title = stripPageCitationsForSlides(slideHeading[1].replace(/[*_`]/g, '').trim())
+      rawSlides.push({ title, lines: [] })
+    } else if (rawSlides.length > 0) {
+      rawSlides[rawSlides.length - 1].lines.push(line)
+    }
+  }
+
+  let slides: SlideItem[]
+
+  if (rawSlides.length === 0) {
+    const headingMatch = /^#\s+(.+)$/m.exec(content)
+    const fallbackTitle = stripPageCitationsForSlides(
+      headingMatch ? headingMatch[1].replace(/[*_`]/g, '').trim() : extractOutputTitle(message),
+    )
+    const body = headingMatch ? content.replace(/^#\s+.+\n?/, '').trim() : content
+    slides = [
+      {
+        index: 0,
+        title: fallbackTitle,
+        bodyMarkdown: stripPageCitationsForSlides(body),
+        speakerNotes: '',
+      },
+    ]
+  } else {
+    slides = rawSlides.map((raw, idx) => {
+      const joined = raw.lines.join('\n').trim()
+      const notesMatch =
+        /(?:^|\n)\s*(?:#{3,4}\s*|\*{0,2})Speaker\s+Notes\*{0,2}:?\*{0,2}\s*([\s\S]*)$/i.exec(
+          joined,
+        )
+      const speakerNotes = notesMatch ? notesMatch[1].trim() : ''
+      const rawBody = notesMatch ? joined.slice(0, notesMatch.index).trim() : joined
+      return {
+        index: idx,
+        title: raw.title,
+        bodyMarkdown: stripPageCitationsForSlides(rawBody),
+        speakerNotes,
+      }
+    })
+  }
+
+  // Distribute message figures/charts cleanly across slides (skipping cover slide when possible)
+  const msgImages = collectMessageImages(message)
+  if (msgImages.length > 0 && slides.length > 0) {
+    const startSlot = slides.length > 2 ? 1 : 0
+    const available = Math.max(1, slides.length - startSlot)
+    msgImages.forEach((src, imgIdx) => {
+      const targetIdx = Math.min(
+        slides.length - 1,
+        startSlot + Math.floor(((imgIdx + 0.5) * available) / msgImages.length),
+      )
+      if (!slides[targetIdx].imageSrc) {
+        slides[targetIdx] = { ...slides[targetIdx], imageSrc: src }
+      } else {
+        const emptySlot = slides.findIndex((s, i) => i >= startSlot && !s.imageSrc)
+        if (emptySlot >= 0) {
+          slides[emptySlot] = { ...slides[emptySlot], imageSrc: src }
+        }
+      }
+    })
+  }
+
+  return slides
 }

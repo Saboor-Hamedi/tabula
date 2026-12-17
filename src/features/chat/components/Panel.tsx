@@ -30,7 +30,7 @@ import { Welcome } from './Welcome'
  * output is never interrupted.
  */
 
-const STICK_THRESHOLD = 120
+const STICK_THRESHOLD = 48
 const SCROLL_BTN_THRESHOLD = 220
 const VIRTUALIZE_THRESHOLD = 36
 const VIRTUAL_OVERSCAN = 6
@@ -101,6 +101,8 @@ export function Panel() {
   const stickRef = useRef(true)
   const lastScrollTopRef = useRef(0)
   const isProgrammaticScrollRef = useRef(false)
+  const programmaticTimerRef = useRef<number | null>(null)
+  const pinRafRef = useRef<number | null>(null)
   const dragDepthRef = useRef(0)
   const lastSessionIdRef = useRef<string | null>(null)
   const prevMessageCountRef = useRef(0)
@@ -157,12 +159,42 @@ export function Panel() {
     return purpose ? `${purpose}…` : 'Calculating metrics…'
   }, [activeSession, streamingHere, traces])
 
-  const handleWheel = useCallback((event: WheelEvent<HTMLDivElement>) => {
-    if (event.deltaY < 0) {
-      // User explicitly scrolled up — immediately release auto-follow without fighting
-      stickRef.current = false
+  const cancelPinRaf = useCallback(() => {
+    if (pinRafRef.current !== null) {
+      window.cancelAnimationFrame(pinRafRef.current)
+      pinRafRef.current = null
     }
   }, [])
+
+  const pinToBottom = useCallback(() => {
+    if (!stickRef.current) return
+    if (pinRafRef.current !== null) return
+    pinRafRef.current = window.requestAnimationFrame(() => {
+      pinRafRef.current = null
+      const el = scrollRef.current
+      if (!el || !stickRef.current) return
+      const target = el.scrollHeight - el.clientHeight
+      if (target <= 0 || Math.abs(el.scrollTop - target) < 1) return
+      isProgrammaticScrollRef.current = true
+      el.scrollTop = el.scrollHeight
+      lastScrollTopRef.current = el.scrollTop
+      // Clear flag on the next frame after the synchronous scroll event fires
+      window.requestAnimationFrame(() => {
+        isProgrammaticScrollRef.current = false
+      })
+    })
+  }, [])
+
+  const handleWheel = useCallback(
+    (event: WheelEvent<HTMLDivElement>) => {
+      if (event.deltaY < 0) {
+        // User explicitly scrolled up — immediately release auto-follow without fighting
+        stickRef.current = false
+        cancelPinRaf()
+      }
+    },
+    [cancelPinRaf],
+  )
 
   const handleScroll = useCallback(() => {
     const element = scrollRef.current
@@ -171,9 +203,10 @@ export function Panel() {
     const distanceFromBottom = element.scrollHeight - currentTop - element.clientHeight
 
     // Only disengage auto-follow if the user actually moved scrollTop upward (not when content grows downward)
-    if (!isProgrammaticScrollRef.current && currentTop < lastScrollTopRef.current - 4) {
+    if (!isProgrammaticScrollRef.current && currentTop < lastScrollTopRef.current - 6) {
       stickRef.current = false
-    } else if (distanceFromBottom < STICK_THRESHOLD) {
+      cancelPinRaf()
+    } else if (distanceFromBottom <= STICK_THRESHOLD) {
       stickRef.current = true
     }
 
@@ -188,22 +221,45 @@ export function Panel() {
         }
       })
     }
-  }, [messages.length])
+  }, [cancelPinRaf, messages.length])
 
-  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
-    const element = scrollRef.current
-    if (!element) return
-    stickRef.current = true
-    setShowScrollDown(false)
-    isProgrammaticScrollRef.current = true
-    element.scrollTo({ top: element.scrollHeight, behavior })
-    window.setTimeout(() => {
-      isProgrammaticScrollRef.current = false
-      if (scrollRef.current) {
-        lastScrollTopRef.current = scrollRef.current.scrollTop
+  const scrollToBottom = useCallback(
+    (behavior: ScrollBehavior = 'smooth') => {
+      const element = scrollRef.current
+      if (!element) return
+      cancelPinRaf()
+      stickRef.current = true
+      setShowScrollDown(false)
+      isProgrammaticScrollRef.current = true
+      if (programmaticTimerRef.current !== null) {
+        window.clearTimeout(programmaticTimerRef.current)
       }
-    }, behavior === 'smooth' ? 280 : 32)
-  }, [])
+      if (behavior === 'smooth') {
+        element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
+        programmaticTimerRef.current = window.setTimeout(() => {
+          programmaticTimerRef.current = null
+          isProgrammaticScrollRef.current = false
+          if (scrollRef.current) {
+            lastScrollTopRef.current = scrollRef.current.scrollTop
+          }
+        }, 320)
+      } else {
+        element.scrollTop = element.scrollHeight
+        lastScrollTopRef.current = element.scrollTop
+        isProgrammaticScrollRef.current = false
+      }
+    },
+    [cancelPinRaf],
+  )
+
+  useEffect(() => {
+    return () => {
+      cancelPinRaf()
+      if (programmaticTimerRef.current !== null) {
+        window.clearTimeout(programmaticTimerRef.current)
+      }
+    }
+  }, [cancelPinRaf])
 
   useEffect(() => {
     const element = scrollRef.current
@@ -211,60 +267,34 @@ export function Panel() {
 
     const isNewSession = currentScopeId !== lastSessionIdRef.current
     const isInitialMount = lastSessionIdRef.current === null
-    const isNewMessage = messages.length > prevMessageCountRef.current
+    const isNewUserMessage =
+      messages.length > prevMessageCountRef.current &&
+      messages[messages.length - 1]?.role === 'user'
 
     lastSessionIdRef.current = currentScopeId
     prevMessageCountRef.current = messages.length
 
-    // Always re-engage auto-follow when the user sends a new message or switches sessions
-    if (isNewMessage || isNewSession || isInitialMount) {
+    // Re-engage auto-follow when the user sends a new message or switches sessions
+    if (isNewUserMessage || isNewSession || isInitialMount) {
       stickRef.current = true
     }
 
     if (!stickRef.current) return
+    pinToBottom()
+  }, [messages, streamingHere, currentScopeId, pinToBottom])
 
-    const behavior: ScrollBehavior =
-      isInitialMount || isNewSession ? 'auto' : 'smooth'
-
-    const frame = window.requestAnimationFrame(() => {
-      if (!stickRef.current || !scrollRef.current) return
-      isProgrammaticScrollRef.current = true
-      scrollRef.current.scrollTo({
-        top: scrollRef.current.scrollHeight,
-        behavior,
-      })
-      window.setTimeout(() => {
-        isProgrammaticScrollRef.current = false
-        if (scrollRef.current) {
-          lastScrollTopRef.current = scrollRef.current.scrollTop
-        }
-      }, behavior === 'smooth' ? 220 : 24)
-    })
-    return () => window.cancelAnimationFrame(frame)
-  }, [messages, streamingHere, currentScopeId])
-
-  // Follow live height growth (streaming tokens, tables, charts, images) smoothly while stuck at bottom
+  // Follow live height growth (streaming tokens, tables, charts, images) cleanly at 60fps while stuck at bottom
   useEffect(() => {
     const column = columnRef.current
     const scroller = scrollRef.current
     if (!column || !scroller || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => {
       if (!stickRef.current) return
-      isProgrammaticScrollRef.current = true
-      scroller.scrollTo({
-        top: scroller.scrollHeight,
-        behavior: streamingHere ? 'smooth' : 'auto',
-      })
-      window.setTimeout(() => {
-        isProgrammaticScrollRef.current = false
-        if (scrollRef.current) {
-          lastScrollTopRef.current = scrollRef.current.scrollTop
-        }
-      }, 160)
+      pinToBottom()
     })
     ro.observe(column)
     return () => ro.disconnect()
-  }, [streamingHere])
+  }, [pinToBottom])
 
   const isEmpty = messages.length === 0
   // Center the composer like Gemini on initial visit when there is no data and no chat yet.

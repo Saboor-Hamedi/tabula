@@ -1,11 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import {
   extractOutputTitle,
   splitSpeechSentences,
   stripMarkdownForSpeech,
 } from '../../../core/studio/studioUtils'
 import type { ChatMessage } from '../../../core/types'
-import { PlayIcon, SparklesIcon, StopIcon } from '../../common/Icons'
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  PlayIcon,
+  SparklesIcon,
+  StopIcon,
+} from '../../common/Icons'
 
 const SPEEDS = [0.9, 1, 1.25, 1.5] as const
 
@@ -22,8 +28,8 @@ export interface AudioBriefingCardProps {
 
 /**
  * NotebookLM-style Audio Overview player powered by the browser's built-in
- * Speech Synthesis API. Plays any Studio output or generates a dedicated
- * spoken briefing script on demand.
+ * Speech Synthesis API. Supports voice selection, playback speed, clickable
+ * progress-bar seek, sentence skip, and on-demand spoken script generation.
  */
 export function AudioBriefingCard({
   targetMessage,
@@ -41,15 +47,57 @@ export function AudioBriefingCard({
   const [status, setStatus] = useState<AudioPlaybackStatus>('idle')
   const [chunkIndex, setChunkIndex] = useState(0)
   const [speedIndex, setSpeedIndex] = useState(1) // 1.0x
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
+  const [selectedVoiceURI, setSelectedVoiceURI] = useState<string>('')
 
   const speed = SPEEDS[speedIndex]
   const activeRunIdRef = useRef(0)
   const chunkIndexRef = useRef(0)
   const speedRef = useRef<number>(speed)
+  const voiceURIRef = useRef<string>(selectedVoiceURI)
+  const voicesRef = useRef<SpeechSynthesisVoice[]>(voices)
+  const chunksRef = useRef<string[]>([])
+  const lastPlaySignalRef = useRef(autoPlaySignal)
+  const lastStopSignalRef = useRef(stopSignal)
 
   useEffect(() => {
     speedRef.current = speed
   }, [speed])
+
+  useEffect(() => {
+    voiceURIRef.current = selectedVoiceURI
+  }, [selectedVoiceURI])
+
+  useEffect(() => {
+    voicesRef.current = voices
+  }, [voices])
+
+  // Load browser speech voices (handles async Chrome/Edge voiceschanged event)
+  useEffect(() => {
+    if (!speechSupported) return
+    const loadVoices = () => {
+      try {
+        const list = window.speechSynthesis.getVoices() || []
+        if (list.length > 0) {
+          // Dedupe by voiceURI and keep up to 16 crisp voices
+          const seen = new Set<string>()
+          const unique = list.filter((v) => {
+            if (!v.voiceURI || seen.has(v.voiceURI)) return false
+            seen.add(v.voiceURI)
+            return true
+          })
+          setVoices(unique.slice(0, 16))
+        }
+      } catch {
+        // Ignore browser voice load errors
+      }
+    }
+    loadVoices()
+    window.speechSynthesis.addEventListener?.('voiceschanged', loadVoices)
+    return () => {
+      window.speechSynthesis.removeEventListener?.('voiceschanged', loadVoices)
+    }
+  }, [speechSupported])
 
   const targetContent = targetMessage?.content ?? ''
 
@@ -57,6 +105,10 @@ export function AudioBriefingCard({
     if (!targetContent) return []
     return splitSpeechSentences(stripMarkdownForSpeech(targetContent))
   }, [targetContent])
+
+  useEffect(() => {
+    chunksRef.current = chunks
+  }, [chunks])
 
   const title = useMemo(
     () => (targetMessage ? extractOutputTitle(targetMessage) : 'Audio Overview'),
@@ -104,6 +156,10 @@ export function AudioBriefingCard({
 
         const utterance = new SpeechSynthesisUtterance(list[idx])
         utterance.rate = speedRef.current
+        if (voiceURIRef.current) {
+          const picked = voicesRef.current.find((v) => v.voiceURI === voiceURIRef.current)
+          if (picked) utterance.voice = picked
+        }
         utterance.onend = () => {
           if (activeRunIdRef.current !== runId) return
           speakNext(idx + 1)
@@ -139,22 +195,24 @@ export function AudioBriefingCard({
     onPlaybackChange?.({ messageId: targetMessage?.id ?? null, status })
   }, [onPlaybackChange, status, targetMessage?.id])
 
-  // Auto-play when user clicks "Listen" on a specific Studio output
+  // Play ONLY when the user explicitly triggers a new play signal (never on new responses or HMR)
   useEffect(() => {
-    if (autoPlaySignal > 0 && chunks.length > 0 && speechSupported) {
-      const id = window.setTimeout(() => speakFrom(0, chunks), 0)
+    if (autoPlaySignal <= lastPlaySignalRef.current) return
+    lastPlaySignalRef.current = autoPlaySignal
+    const currentChunks = chunksRef.current
+    if (currentChunks.length > 0 && speechSupported) {
+      const id = window.setTimeout(() => speakFrom(0, currentChunks), 0)
       return () => window.clearTimeout(id)
     }
     return undefined
-  }, [autoPlaySignal, chunks, speakFrom, speechSupported])
+  }, [autoPlaySignal, speakFrom, speechSupported])
 
-  // Stop immediately when user clicks "Stop" on an individual Studio output row
+  // Stop ONLY when the user explicitly triggers a new stop signal
   useEffect(() => {
-    if (stopSignal > 0) {
-      const id = window.setTimeout(() => stopPlayback(), 0)
-      return () => window.clearTimeout(id)
-    }
-    return undefined
+    if (stopSignal <= lastStopSignalRef.current) return
+    lastStopSignalRef.current = stopSignal
+    const id = window.setTimeout(() => stopPlayback(), 0)
+    return () => window.clearTimeout(id)
   }, [stopPlayback, stopSignal])
 
   const handleTogglePlay = () => {
@@ -187,6 +245,28 @@ export function AudioBriefingCard({
     if (status === 'playing' && chunks.length > 0) {
       speakFrom(chunkIndexRef.current, chunks)
     }
+  }
+
+  const handleVoiceChange = (uri: string) => {
+    setSelectedVoiceURI(uri)
+    voiceURIRef.current = uri
+    if (status === 'playing' && chunks.length > 0) {
+      speakFrom(chunkIndexRef.current, chunks)
+    }
+  }
+
+  const handleSeekClick = (e: MouseEvent<HTMLDivElement>) => {
+    if (chunks.length === 0 || !speechSupported) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    const ratio = Math.max(0, Math.min(0.999, (e.clientX - rect.left) / Math.max(1, rect.width)))
+    const nextIdx = Math.floor(ratio * chunks.length)
+    speakFrom(nextIdx, chunks)
+  }
+
+  const handleStepSentence = (delta: -1 | 1) => {
+    if (chunks.length === 0 || !speechSupported) return
+    const nextIdx = Math.max(0, Math.min(chunks.length - 1, chunkIndexRef.current + delta))
+    speakFrom(nextIdx, chunks)
   }
 
   const progressPct =
@@ -254,8 +334,39 @@ export function AudioBriefingCard({
 
       {chunks.length > 0 && status !== 'idle' ? (
         <div className="studio-audio-progress-wrap">
-          <div className="studio-audio-progress-track">
-            <div className="studio-audio-progress-fill" style={{ width: `${progressPct}%` }} />
+          <div className="studio-audio-seek-row">
+            <button
+              type="button"
+              className="studio-audio-skip"
+              onClick={() => handleStepSentence(-1)}
+              disabled={chunkIndex <= 0}
+              title="Previous sentence"
+              aria-label="Previous sentence"
+            >
+              <ArrowLeftIcon size={10} />
+            </button>
+            <div
+              className="studio-audio-progress-track is-seekable"
+              onClick={handleSeekClick}
+              role="slider"
+              aria-label="Audio progress"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={progressPct}
+              title="Click to seek"
+            >
+              <div className="studio-audio-progress-fill" style={{ width: `${progressPct}%` }} />
+            </div>
+            <button
+              type="button"
+              className="studio-audio-skip"
+              onClick={() => handleStepSentence(1)}
+              disabled={chunkIndex >= chunks.length - 1}
+              title="Next sentence"
+              aria-label="Next sentence"
+            >
+              <ArrowRightIcon size={10} />
+            </button>
           </div>
           <p className="studio-audio-caption" title={chunks[chunkIndex]}>
             {chunks[chunkIndex]}
@@ -271,15 +382,27 @@ export function AudioBriefingCard({
           onClick={onGenerateBriefing}
           title="Generate a dedicated spoken-style audio briefing script"
         >
-          <SparklesIcon size={12} />
-          <span>{chunks.length > 0 ? 'New Audio Script' : 'Generate Audio Brief'}</span>
+          <SparklesIcon size={11} />
+          <span>{chunks.length > 0 ? 'New Script' : 'Generate Audio'}</span>
         </button>
-        {!speechSupported ? (
-          <span className="studio-audio-note">Speech playback unavailable in this browser</span>
-        ) : chunks.length > 0 ? (
-          <span className="studio-audio-note">
-            ~{Math.max(1, Math.round((chunks.join(' ').split(/\s+/).length || 1) / (155 * speed)))} min
-          </span>
+
+        {speechSupported && voices.length > 0 ? (
+          <select
+            className="studio-voice-select"
+            value={selectedVoiceURI}
+            onChange={(e) => handleVoiceChange(e.target.value)}
+            aria-label="Select voice"
+            title="Select speech voice"
+          >
+            <option value="">Default voice</option>
+            {voices.map((v) => (
+              <option key={v.voiceURI} value={v.voiceURI}>
+                {v.name.replace(/Microsoft |Google /g, '').slice(0, 24)}
+              </option>
+            ))}
+          </select>
+        ) : !speechSupported ? (
+          <span className="studio-audio-note">Speech unavailable</span>
         ) : null}
       </div>
     </div>

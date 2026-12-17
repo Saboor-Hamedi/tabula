@@ -385,7 +385,9 @@ export async function exportAnalysisAsPdf(
     const size = imageDataUrlSize(dataUrl)
     const maxW = contentWidth
     const maxH = 290
-    let width = maxW
+    // Preserve exact aspect ratio and avoid over-stretching narrow vertical flowcharts
+    const naturalPtW = size && size.width > 0 ? size.width * 0.48 : maxW
+    let width = Math.min(maxW, naturalPtW)
     let height = size && size.width > 0 ? (width * size.height) / size.width : 210
     if (height > maxH) {
       height = maxH

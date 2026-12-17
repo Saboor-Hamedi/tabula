@@ -5,6 +5,8 @@ import {
   buildStudioPrompt,
   classifyOutputKind,
   extractFlashcardsFromMessages,
+  extractQuizQuestionsFromMessages,
+  extractSlidesFromMessage,
   splitSpeechSentences,
   stripMarkdownForSpeech,
   STUDIO_TEMPLATES,
@@ -116,5 +118,82 @@ describe('studioUtils', () => {
     expect(classifyOutputKind(makeAssistantMessage('a', '**Front:** X\n**Back:** Y'))).toBe('flashcards')
     expect(classifyOutputKind(makeAssistantMessage('b', '# Mind Map\n```mermaid\nmindmap\n```'))).toBe('mindmap')
     expect(classifyOutputKind(makeAssistantMessage('c', '# Practice Quiz\nMultiple-choice questions'))).toBe('quiz')
+  })
+
+  it('extracts multiple-choice quiz questions with answer key and slides with speaker notes', () => {
+    const quizMsg = makeAssistantMessage(
+      'q1',
+      [
+        '# Practice Quiz',
+        '',
+        '1. Which technique strengthens long-term retention most?',
+        'A) Passive rereading',
+        'B) Spaced repetition',
+        'C) Highlighting',
+        'D) Skimming',
+        '',
+        '2. What is the Feynman Technique used for?',
+        'A) Speed reading',
+        'B) Exposing gaps by explaining simply',
+        'C) Memorizing dates',
+        'D) Taking verbatim notes',
+        '',
+        '### Answer Key',
+        '1. **B** — Spacing reviews over time consolidates memory.',
+        '2. **B** — Teaching in plain terms reveals understanding gaps.',
+      ].join('\n'),
+    )
+    const questions = extractQuizQuestionsFromMessages([quizMsg])
+    expect(questions.length).toBe(2)
+    expect(questions[0].correctLabel).toBe('B')
+    expect(questions[0].explanation).toContain('consolidates memory')
+    expect(questions[1].options.length).toBe(4)
+
+    // Table-based Answer Key & bare letter lines
+    const tableQuizMsg = makeAssistantMessage(
+      'q2',
+      [
+        '# Practice Quiz',
+        '1. First question?',
+        'A. Opt 1',
+        'B. Opt 2',
+        '2. Second question?',
+        'A. Opt 1',
+        'B. Opt 2',
+        '',
+        '## Answer Key',
+        '| # | Answer | Rationale |',
+        '|---|--------|-----------|',
+        '| 1 | **A** | First rationale |',
+        '| 2 | **B** | Second rationale |',
+      ].join('\n'),
+    )
+    const tableQuestions = extractQuizQuestionsFromMessages([tableQuizMsg])
+    expect(tableQuestions.length).toBe(2)
+    expect(tableQuestions[0].correctLabel).toBe('A')
+    expect(tableQuestions[0].explanation).toBe('First rationale')
+    expect(tableQuestions[1].correctLabel).toBe('B')
+    expect(tableQuestions[1].explanation).toBe('Second rationale')
+
+    const slideMsg = makeAssistantMessage(
+      's1',
+      [
+        '# Q4 Deck',
+        '',
+        '## Slide 1: Executive Summary',
+        '- Revenue grew 18%',
+        '- Margins expanded',
+        '',
+        '**Speaker Notes:** Emphasize Q4 momentum.',
+        '',
+        '## Slide 2: Next Steps',
+        '- Expand EU channel',
+      ].join('\n'),
+    )
+    const slides = extractSlidesFromMessage(slideMsg)
+    expect(slides.length).toBe(2)
+    expect(slides[0].title).toBe('Slide 1: Executive Summary')
+    expect(slides[0].speakerNotes).toContain('Emphasize Q4 momentum')
+    expect(slides[0].bodyMarkdown).not.toContain('Speaker Notes')
   })
 })

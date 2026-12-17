@@ -1,4 +1,5 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
+import { lazyWithRetry } from './core/utils/lazyWithRetry'
 import { ErrorBoundary } from './features/common/ErrorBoundary'
 import { GlobalTooltipHost } from './features/common/Tooltip'
 import { Navigate, Route, RouterProvider, Routes, useRouter } from './core/router'
@@ -12,52 +13,52 @@ import { Landing } from './features/landing/pages/Landing'
 
 // Route-level code splitting: heavy workspace, dashboard, admin, docs, and posts chunks
 // are only fetched when the user navigates to those routes.
-const AppShell = lazy(() =>
+const AppShell = lazyWithRetry(() =>
   import('./features/AppShell').then((m) => ({ default: m.AppShell })),
 )
-const SessionProvider = lazy(() =>
+const SessionProvider = lazyWithRetry(() =>
   import('./features/SessionProvider').then((m) => ({ default: m.SessionProvider })),
 )
-const Analyse = lazy(() =>
+const Analyse = lazyWithRetry(() =>
   import('./features/dashboard').then((m) => ({ default: m.Analyse })),
 )
-const FeaturesPage = lazy(() =>
+const FeaturesPage = lazyWithRetry(() =>
   import('./features/landing/pages/FeaturesPage').then((m) => ({ default: m.FeaturesPage })),
 )
-const PricingPage = lazy(() =>
+const PricingPage = lazyWithRetry(() =>
   import('./features/landing/pages/PricingPage').then((m) => ({ default: m.PricingPage })),
 )
-const SourcesPage = lazy(() =>
+const SourcesPage = lazyWithRetry(() =>
   import('./features/sources').then((m) => ({ default: m.SourcesPage })),
 )
-const Insights = lazy(() =>
+const Insights = lazyWithRetry(() =>
   import('./features/posts/pages/Index').then((m) => ({ default: m.Insights })),
 )
-const Article = lazy(() =>
+const Article = lazyWithRetry(() =>
   import('./features/posts/pages/Article').then((m) => ({ default: m.Article })),
 )
-const LuminaDocPage = lazy(() =>
+const LuminaDocPage = lazyWithRetry(() =>
   import('./features/lumina').then((m) => ({ default: m.LuminaDocPage })),
 )
-const LuminaPostsPage = lazy(() =>
+const LuminaPostsPage = lazyWithRetry(() =>
   import('./features/lumina').then((m) => ({ default: m.LuminaPostsPage })),
 )
-const LuminaArticlePage = lazy(() =>
+const LuminaArticlePage = lazyWithRetry(() =>
   import('./features/lumina').then((m) => ({ default: m.LuminaArticlePage })),
 )
-const SharedReportPage = lazy(() =>
+const SharedReportPage = lazyWithRetry(() =>
   import('./features/share/SharedReportPage').then((m) => ({ default: m.SharedReportPage })),
 )
-const AuthScreen = lazy(() =>
+const AuthScreen = lazyWithRetry(() =>
   import('./features/auth/AuthScreen').then((m) => ({ default: m.AuthScreen })),
 )
-const VerifyEmailScreen = lazy(() =>
+const VerifyEmailScreen = lazyWithRetry(() =>
   import('./features/auth/VerifyEmailScreen').then((m) => ({ default: m.VerifyEmailScreen })),
 )
-const SuspendedPage = lazy(() =>
+const SuspendedPage = lazyWithRetry(() =>
   import('./features/suspend').then((m) => ({ default: m.SuspendedPage })),
 )
-const PricingModal = lazy(() =>
+const PricingModal = lazyWithRetry(() =>
   import('./features/billing/PricingModal').then((m) => ({ default: m.PricingModal })),
 )
 

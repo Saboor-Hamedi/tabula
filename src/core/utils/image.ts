@@ -66,7 +66,10 @@ export async function svgToPngBlob(
   // never upscales a 1x bitmap onto a 2x canvas (which causes blurry text).
   clone.setAttribute('width', String(pixelWidth))
   clone.setAttribute('height', String(pixelHeight))
+  clone.setAttribute('preserveAspectRatio', 'xMidYMid meet')
   clone.style.maxWidth = 'none'
+  clone.style.width = `${pixelWidth}px`
+  clone.style.height = `${pixelHeight}px`
   // Exported figures must be transparent for Word/Google Docs. Mermaid can put
   // a theme background on the root SVG or an xychart background rect, so both
   // are neutralized before rasterizing.
@@ -179,10 +182,16 @@ export async function svgToPngBlob(
     const context = canvas.getContext('2d')
     if (!context) throw new Error('Canvas is unavailable in this browser.')
 
-    // Leave the canvas untouched: its default pixels are fully transparent, so
-    // the PNG pastes cleanly into Word instead of carrying a dark background.
     context.clearRect(0, 0, canvas.width, canvas.height)
-    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+    // Draw preserving exact natural aspect ratio (never stretch tall flowcharts)
+    const natW = image.naturalWidth || pixelWidth
+    const natH = image.naturalHeight || pixelHeight
+    const fitScale = Math.min(canvas.width / natW, canvas.height / natH)
+    const drawW = Math.round(natW * fitScale)
+    const drawH = Math.round(natH * fitScale)
+    const drawX = Math.round((canvas.width - drawW) / 2)
+    const drawY = Math.round((canvas.height - drawH) / 2)
+    context.drawImage(image, drawX, drawY, drawW, drawH)
     context.scale(renderScale, renderScale)
 
     if (includeWatermark) {

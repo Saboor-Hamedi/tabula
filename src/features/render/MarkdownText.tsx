@@ -226,7 +226,33 @@ function DocPageCitation({
   )
 }
 
+const SAFE_IMAGE_SRC_RE = /^(?:https?:\/\/|data:image\/|blob:|\/)/i
+const UNSAFE_URL_SCHEME_RE = /^(?:attachment|sandbox|file|cid|javascript|vbscript):/i
+
+function sanitizeMarkdownUrl(url: string): string {
+  const trimmed = (url || '').trim()
+  if (!trimmed || UNSAFE_URL_SCHEME_RE.test(trimmed)) return ''
+  return trimmed
+}
+
 const components: Components = {
+  img: ({ src, alt, ...props }) => {
+    const cleanSrc = typeof src === 'string' ? src.trim() : ''
+    if (!cleanSrc || !SAFE_IMAGE_SRC_RE.test(cleanSrc)) {
+      return null
+    }
+    return (
+      <img
+        src={cleanSrc}
+        alt={alt || ''}
+        loading="lazy"
+        onError={(e) => {
+          e.currentTarget.style.display = 'none'
+        }}
+        {...props}
+      />
+    )
+  },
   a: ({ href, children }) => {
     if (href && href.startsWith(DOC_PAGE_HREF_PREFIX)) {
       const rest = href.slice(DOC_PAGE_HREF_PREFIX.length)
@@ -301,7 +327,7 @@ export const MarkdownText = memo(function MarkdownText({ content }: { content: s
     <div className="markdown">
       <Markdown
         remarkPlugins={[remarkGfm]}
-        urlTransform={(url) => url}
+        urlTransform={sanitizeMarkdownUrl}
         components={components}
       >
         {renderedContent}

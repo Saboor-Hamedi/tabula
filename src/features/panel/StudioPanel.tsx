@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   exportAnalysisAsDoc,
   exportAnalysisAsPdf,
@@ -6,14 +6,22 @@ import {
   saveFullChatReportPdf,
 } from '../../core/export/exportFormats'
 import {
+  clearOpenPresentation,
+  loadOpenPresentation,
+  type PersistedPresentationSession,
+} from '../../core/studio/studioStorage'
+import {
   buildAudioBriefingPrompt,
   buildStudioPrompt,
   classifyOutputKind,
   extractFlashcardsFromMessages,
   extractOutputTitle,
+  extractQuizQuestionsFromMessages,
+  extractSlidesFromMessage,
   OUTPUT_KIND_LABEL,
   STUDIO_LANGUAGES,
   STUDIO_TEMPLATES,
+  type SlideItem,
   type StudioCategory,
   type StudioDepth,
   type StudioTemplate,
@@ -41,6 +49,8 @@ import {
 import { useSessionActions, useSessionState } from '../SessionProvider'
 import { AudioBriefingCard, type AudioPlaybackStatus } from './studio/AudioBriefingCard'
 import { FlashcardsDeck } from './studio/FlashcardsDeck'
+import { QuizDeck } from './studio/QuizDeck'
+import { SlidePresenterModal } from './studio/SlidePresenterModal'
 
 const PINNED_STORAGE_PREFIX = 'tabula.studio.pinned.'
 
@@ -139,8 +149,41 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
   const [language, setLanguage] = useState<string>('English')
   const [excludedSources, setExcludedSources] = useState<Record<string, boolean>>({})
 
-  // Interactive deck toggle (collapsed until user opens it or cards exist)
+  // Interactive deck toggles (collapsed until user opens or items exist)
   const [deckOpen, setDeckOpen] = useState(false)
+  const [quizOpen, setQuizOpen] = useState(false)
+  const [presentingDeck, setPresentingDeck] = useState<{
+    id: string
+    title: string
+    slides: SlideItem[]
+    initialUi?: PersistedPresentationSession
+  } | null>(null)
+  const restoredSessionRef = useRef<string | null>(null)
+
+  // Restore Presentation Mode automatically after a page refresh if the user left it open
+  useEffect(() => {
+    if (!sessionId || messages.length === 0) return
+    if (restoredSessionRef.current === sessionId) return
+    let cancelled = false
+    void loadOpenPresentation(sessionId).then((saved) => {
+      if (cancelled) return
+      restoredSessionRef.current = sessionId
+      if (!saved) return
+      const matched = messages.find((m) => m.id === saved.deckId)
+      if (!matched) return
+      const slides = extractSlidesFromMessage(matched)
+      if (slides.length === 0) return
+      setPresentingDeck({
+        id: matched.id,
+        title: saved.deckTitle || extractOutputTitle(matched),
+        slides,
+        initialUi: saved,
+      })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [messages, sessionId])
 
   // Audio Overview state
   const [audioTargetId, setAudioTargetId] = useState<string | null>(null)
@@ -232,6 +275,9 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
   const flashcards = useMemo(() => extractFlashcardsFromMessages(messages), [messages])
   const showDeckBody = deckOpen || flashcards.length > 0
 
+  const quizQuestions = useMemo(() => extractQuizQuestionsFromMessages(messages), [messages])
+  const showQuizBody = quizOpen || quizQuestions.length > 0
+
   const audioTargetMessage = useMemo(() => {
     if (audioTargetId) {
       const found = generatedOutputs.find((m) => m.id === audioTargetId)
@@ -288,6 +334,17 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
   const handleGenerateFlashcards = () => {
     const tpl = STUDIO_TEMPLATES.find((t) => t.id === 'flashcards')
     if (tpl) handleRunTemplate(tpl)
+  }
+
+  const handleGenerateQuiz = () => {
+    const tpl = STUDIO_TEMPLATES.find((t) => t.id === 'practice-quiz')
+    if (tpl) handleRunTemplate(tpl)
+  }
+
+  const handlePresentDeck = (msg: ChatMessage) => {
+    const slides = extractSlidesFromMessage(msg)
+    if (slides.length === 0) return
+    setPresentingDeck({ id: msg.id, title: extractOutputTitle(msg), slides })
   }
 
   const toggleSource = (key: string) => {
@@ -406,10 +463,12 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
 
   const scrollToMessage = (messageId: string) => {
     onSwitchToChat?.()
-    const el = document.querySelector<HTMLElement>(
-      `.message-assistant[data-message-id="${messageId}"]`,
-    )
-    el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    window.requestAnimationFrame(() => {
+      const el = document.querySelector<HTMLElement>(
+        `.message-assistant[data-message-id="${messageId}"]`,
+      )
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
   }
 
   const contextSummary = (() => {
@@ -613,6 +672,46 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
         ) : null}
       </div>
 
+      {/* 3b. Interactive Practice Quiz */}
+      <div className="studio-section">
+        <div className="studio-section-head">
+          <button
+            type="button"
+            className="studio-collapsible-head"
+            onClick={() => setQuizOpen((o) => !o)}
+            aria-expanded={showQuizBody}
+          >
+            <span className="studio-collapsible-left">
+              {showQuizBody ? <ChevronDownIcon size={12} /> : <ChevronRightIcon size={12} />}
+              <span className="studio-section-title">Practice Quiz</span>
+            </span>
+          </button>
+          {quizQuestions.length > 0 ? (
+            <span className="studio-count-badge">{quizQuestions.length}</span>
+          ) : (
+            <button
+              type="button"
+              className="studio-inline-action"
+              disabled={isStreaming}
+              onClick={handleGenerateQuiz}
+              title="Generate an interactive multiple-choice practice quiz"
+            >
+              <SparklesIcon size={11} />
+              <span>Generate</span>
+            </button>
+          )}
+        </div>
+
+        {showQuizBody ? (
+          <QuizDeck
+            sessionId={sessionId}
+            questions={quizQuestions}
+            isStreaming={isStreaming}
+            onGenerateQuiz={handleGenerateQuiz}
+          />
+        ) : null}
+      </div>
+
       {/* 4. Export Report */}
       <div className="studio-section">
         <div className="studio-section-head">
@@ -711,69 +810,111 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
               const isRowAudioActive =
                 audioPlayback.messageId === msg.id && audioPlayback.status !== 'idle'
               return (
-                <div
-                  key={msg.id}
-                  className={`studio-output-row ${isPinned ? 'is-pinned' : ''}`}
-                >
+                <div key={msg.id} className="studio-output-item">
                   <button
                     type="button"
-                    className="studio-output-main"
+                    className={`studio-output-present-col ${kind === 'slides' ? 'is-slides' : ''}`}
+                    onClick={() => handlePresentDeck(msg)}
+                    title={`Present "${title}" full-screen`}
+                    aria-label={`Present ${title} full-screen`}
+                  >
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.9"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <rect x="2" y="3" width="20" height="14" rx="2.2" />
+                      <polygon points="10 7.5 15.5 10 10 12.5 10 7.5" fill="currentColor" stroke="none" />
+                      <line x1="8" y1="21" x2="16" y2="21" />
+                      <line x1="12" y1="17" x2="12" y2="21" />
+                    </svg>
+                  </button>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    className={`studio-output-row ${isPinned ? 'is-pinned' : ''}`}
                     onClick={() => scrollToMessage(msg.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        scrollToMessage(msg.id)
+                      }
+                    }}
                     title={`Jump to "${title}"`}
                   >
-                    <span className="studio-output-title">{title}</span>
-                  </button>
-                  <div className="studio-output-bottom">
-                    <span className="studio-output-meta">
-                      <span className="studio-kind-pill">{OUTPUT_KIND_LABEL[kind]}</span>
-                      <span>{formatTime(msg.createdAt)}</span>
-                    </span>
-                    <div className="studio-output-actions">
-                      <button
-                        type="button"
-                        className={`studio-output-dl ${isPinned ? 'is-pinned' : ''}`}
-                        onClick={() => togglePin(msg.id)}
-                        title={isPinned ? 'Unpin output' : 'Pin output'}
-                        aria-label={isPinned ? `Unpin ${title}` : `Pin ${title}`}
-                      >
-                        <span className="studio-star-glyph" aria-hidden="true">
-                          {isPinned ? '★' : '☆'}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className={`studio-output-dl ${isRowAudioActive ? 'is-audio-active' : ''}`}
-                        onClick={() => handleToggleOutputAudio(msg.id)}
-                        title={isRowAudioActive ? 'Stop audio' : 'Listen aloud'}
-                        aria-label={
-                          isRowAudioActive ? `Stop audio for ${title}` : `Listen to ${title}`
-                        }
-                      >
-                        {isRowAudioActive ? <StopIcon size={10} /> : <PlayIcon size={10} />}
-                      </button>
-                      <button
-                        type="button"
-                        className="studio-output-dl"
-                        onClick={() => void handleCopyOutput(msg)}
-                        title="Copy output text"
-                        aria-label={`Copy ${title}`}
-                      >
-                        {copiedId === msg.id ? <CheckIcon size={11} /> : <CopyIcon size={11} />}
-                      </button>
-                      <button
-                        type="button"
-                        className="studio-output-dl"
-                        disabled={exporting !== null}
-                        onClick={() => void handleExportSingleOutput(msg)}
-                        title="Download as PDF"
-                        aria-label={`Download ${title} as PDF`}
-                      >
-                        {exportedKey === msg.id ? (
-                          <CheckIcon size={11} />
-                        ) : (
-                          <DownloadIcon size={11} />
-                        )}
-                      </button>
+                    <div className="studio-output-main">
+                      <span className="studio-output-title">{title}</span>
+                    </div>
+                    <div className="studio-output-bottom">
+                      <span className="studio-output-meta">
+                        <span className="studio-kind-pill">{OUTPUT_KIND_LABEL[kind]}</span>
+                        <span>{formatTime(msg.createdAt)}</span>
+                      </span>
+                      <div className="studio-output-actions">
+                        <button
+                          type="button"
+                          className={`studio-output-dl ${isPinned ? 'is-pinned' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            togglePin(msg.id)
+                          }}
+                          title={isPinned ? 'Unpin output' : 'Pin output'}
+                          aria-label={isPinned ? `Unpin ${title}` : `Pin ${title}`}
+                        >
+                          <span className="studio-star-glyph" aria-hidden="true">
+                            {isPinned ? '★' : '☆'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`studio-output-dl ${isRowAudioActive ? 'is-audio-active' : ''}`}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleToggleOutputAudio(msg.id)
+                          }}
+                          title={isRowAudioActive ? 'Stop audio' : 'Listen aloud'}
+                          aria-label={
+                            isRowAudioActive ? `Stop audio for ${title}` : `Listen to ${title}`
+                          }
+                        >
+                          {isRowAudioActive ? <StopIcon size={10} /> : <PlayIcon size={10} />}
+                        </button>
+                        <button
+                          type="button"
+                          className="studio-output-dl"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void handleCopyOutput(msg)
+                          }}
+                          title="Copy output text"
+                          aria-label={`Copy ${title}`}
+                        >
+                          {copiedId === msg.id ? <CheckIcon size={11} /> : <CopyIcon size={11} />}
+                        </button>
+                        <button
+                          type="button"
+                          className="studio-output-dl"
+                          disabled={exporting !== null}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            void handleExportSingleOutput(msg)
+                          }}
+                          title="Download as PDF"
+                          aria-label={`Download ${title} as PDF`}
+                        >
+                          {exportedKey === msg.id ? (
+                            <CheckIcon size={11} />
+                          ) : (
+                            <DownloadIcon size={11} />
+                          )}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -782,6 +923,19 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
           </div>
         )}
       </div>
+      {presentingDeck ? (
+        <SlidePresenterModal
+          sessionId={sessionId}
+          deckId={presentingDeck.id}
+          deckTitle={presentingDeck.title}
+          slides={presentingDeck.slides}
+          initialUiState={presentingDeck.initialUi}
+          onClose={() => {
+            void clearOpenPresentation(sessionId)
+            setPresentingDeck(null)
+          }}
+        />
+      ) : null}
     </div>
   )
 }

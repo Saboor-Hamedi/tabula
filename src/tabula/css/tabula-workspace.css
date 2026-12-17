@@ -2157,7 +2157,7 @@
 
 .tabula-tooltip {
   position: fixed;
-  z-index: 3000;
+  z-index: 9999;
   pointer-events: none;
   display: inline-flex;
   align-items: center;

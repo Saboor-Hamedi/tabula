@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import { CloseIcon, DownloadIcon } from './Icons'
 
 export interface FigureLightboxProps {
@@ -25,17 +26,22 @@ export function FigureLightbox({
   useEffect(() => {
     if (!src) return
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        onClose()
+      }
     }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
+    window.addEventListener('keydown', handleKeyDown, true)
+    return () => window.removeEventListener('keydown', handleKeyDown, true)
   }, [src, onClose])
 
-  if (!src) return null
+  if (!src || typeof document === 'undefined') return null
 
-  return (
+  return createPortal(
     <div
       className="figure-lightbox-overlay"
+      style={{ zIndex: 4500 }}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
@@ -79,6 +85,7 @@ export function FigureLightbox({
           />
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
