@@ -5,6 +5,7 @@ import {
   pickPptxSaveHandle,
   type PresentationTheme,
 } from '../../../core/export/exportPptx'
+import { exportSlidesAsPdf, pickSlidesPdfSaveHandle } from '../../../core/export/exportSlidesPdf'
 import { parseMessageContent } from '../../../core/parsing/parseMessage'
 import { applyDeckOps, editSlideWithAgent } from '../../../core/studio/editSlideWithAgent'
 import {
@@ -64,6 +65,97 @@ export interface SlidePresenterModalProps {
   onClose: () => void
 }
 
+const MAX_UNDO_HISTORY = 30
+
+interface DeckSnapshot {
+  slides: SlideItem[]
+  index: number
+}
+
+function MiniSlidePreview({
+  kind,
+  hasVisual,
+  imageSrc,
+}: {
+  kind: ResolvedLayoutKind
+  hasVisual: boolean
+  imageSrc?: string
+}) {
+  if (kind === 'cover' || kind === 'section-divider') {
+    return (
+      <div className={`studio-mini-canvas ${kind === 'section-divider' ? 'is-tinted' : ''}`} aria-hidden="true">
+        <span className="studio-mini-bar-left" />
+        <span className="studio-mini-line is-title" />
+        <span className="studio-mini-line is-sub" />
+      </div>
+    )
+  }
+  if (kind === 'kpi-grid' || kind === 'cards-grid') {
+    return (
+      <div className="studio-mini-canvas is-cards" aria-hidden="true">
+        <span className="studio-mini-card" />
+        <span className="studio-mini-card" />
+        <span className="studio-mini-card" />
+      </div>
+    )
+  }
+  if (kind === 'comparison' || kind === 'big-stat') {
+    return (
+      <div className="studio-mini-canvas is-two" aria-hidden="true">
+        <span className="studio-mini-card is-accent" />
+        <span className="studio-mini-card" />
+      </div>
+    )
+  }
+  if (kind === 'timeline') {
+    return (
+      <div className="studio-mini-canvas is-timeline" aria-hidden="true">
+        <span className="studio-mini-dot" />
+        <span className="studio-mini-dot" />
+        <span className="studio-mini-dot" />
+      </div>
+    )
+  }
+  if (kind === 'quote') {
+    return (
+      <div className="studio-mini-canvas is-quote" aria-hidden="true">
+        <span className="studio-mini-quote-box" />
+      </div>
+    )
+  }
+  if (kind === 'table') {
+    return (
+      <div className="studio-mini-canvas is-table" aria-hidden="true">
+        <span className="studio-mini-row is-head" />
+        <span className="studio-mini-row" />
+        <span className="studio-mini-row" />
+      </div>
+    )
+  }
+  if (hasVisual) {
+    return (
+      <div className="studio-mini-canvas is-split" aria-hidden="true">
+        <div className="studio-mini-lines">
+          <span className="studio-mini-line" />
+          <span className="studio-mini-line is-short" />
+        </div>
+        {imageSrc ? (
+          <img src={imageSrc} alt="" className="studio-mini-img" />
+        ) : (
+          <span className="studio-mini-visual-box" />
+        )}
+      </div>
+    )
+  }
+  return (
+    <div className="studio-mini-canvas is-prose" aria-hidden="true">
+      <span className="studio-mini-line" />
+      <span className="studio-mini-line is-short" />
+      <span className="studio-mini-line is-med" />
+    </div>
+  )
+}
+
 function padNum(n: number): string {
   return String(n).padStart(2, '0')
 }
@@ -97,24 +189,30 @@ export function SlidePresenterModal({
   const [showRail, setShowRail] = useState(() => initialUiState?.showRail ?? true)
   const [theme, setTheme] = useState<PresentationTheme>(() => initialUiState?.theme ?? 'studio')
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [fsHudVisible, setFsHudVisible] = useState(true)
+  const [laserOn, setLaserOn] = useState(false)
+  const [laserPos, setLaserPos] = useState<{ x: number; y: number } | null>(null)
   const [elapsedSec, setElapsedSec] = useState(0)
   const [savingPptx, setSavingPptx] = useState(false)
   const [savedPptx, setSavedPptx] = useState(false)
+  const [savingPdf, setSavingPdf] = useState(false)
+  const [savedPdf, setSavedPdf] = useState(false)
   const [dragFromIdx, setDragFromIdx] = useState<number | null>(null)
   const [dropTarget, setDropTarget] = useState<{ idx: number; pos: 'above' | 'below' } | null>(null)
   const [agentPrompt, setAgentPrompt] = useState('')
   const [agentBusy, setAgentBusy] = useState(false)
   const [agentError, setAgentError] = useState<string | null>(null)
   const [agentStatus, setAgentStatus] = useState<string | null>(null)
-  const [undoSnapshot, setUndoSnapshot] = useState<{ slides: SlideItem[]; index: number } | null>(
-    null,
-  )
+  const [historyPast, setHistoryPast] = useState<DeckSnapshot[]>([])
+  const [historyFuture, setHistoryFuture] = useState<DeckSnapshot[]>([])
   const [zoomedImg, setZoomedImg] = useState<string | null>(null)
   const [stageScale, setStageScale] = useState(0.76)
   const rootRef = useRef<HTMLDivElement>(null)
   const stageRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const saveTimerRef = useRef<number | null>(null)
+  const fsHudTimerRef = useRef<number | null>(null)
+  const lastHistoryPushRef = useRef<number>(0)
 
   // Real 16:9 1280×720 PowerPoint slide canvas scaling (zero scrollbars, exact slide proportions)
   useEffect(() => {
@@ -122,9 +220,12 @@ export function SlidePresenterModal({
     const el = stageRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
     const updateScale = () => {
-      const availW = Math.max(320, el.clientWidth - 112)
-      const availH = Math.max(180, el.clientHeight - 20)
-      const next = Math.max(0.35, Math.min(1, availW / 1280, availH / 720))
+      const padX = isFullscreen ? 24 : 112
+      const padY = isFullscreen ? 24 : 20
+      const availW = Math.max(320, el.clientWidth - padX)
+      const availH = Math.max(180, el.clientHeight - padY)
+      const maxScale = isFullscreen ? 1.6 : 1
+      const next = Math.max(0.35, Math.min(maxScale, availW / 1280, availH / 720))
       setStageScale((prev) => (Math.abs(prev - next) > 0.005 ? next : prev))
     }
     updateScale()
@@ -199,14 +300,29 @@ export function SlidePresenterModal({
   )
 
   const commitSlides = useCallback(
-    (updater: (prev: SlideItem[]) => SlideItem[], immediate = true) => {
+    (
+      updater: (prev: SlideItem[]) => SlideItem[],
+      immediate = true,
+      recordHistory: boolean | 'debounced' = true,
+    ) => {
       setDeckSlides((prev) => {
+        if (recordHistory) {
+          const now = Date.now()
+          const shouldPush =
+            recordHistory === true || now - lastHistoryPushRef.current > 1100
+          if (shouldPush) {
+            lastHistoryPushRef.current = now
+            const snap: DeckSnapshot = { slides: prev.map((s) => ({ ...s })), index: safeIndex }
+            setHistoryPast((past) => [...past.slice(-(MAX_UNDO_HISTORY - 1)), snap])
+            setHistoryFuture([])
+          }
+        }
         const next = updater(prev).map((s, i) => ({ ...s, index: i }))
         persistSlidesAsync(next, immediate)
         return next
       })
     },
-    [persistSlidesAsync],
+    [persistSlidesAsync, safeIndex],
   )
 
   const updateCurrentSlide = useCallback(
@@ -214,6 +330,7 @@ export function SlidePresenterModal({
       commitSlides(
         (prev) => prev.map((s, idx) => (idx === safeIndex ? { ...s, ...patch } : s)),
         immediate,
+        immediate ? true : 'debounced',
       )
     },
     [commitSlides, safeIndex],
@@ -240,7 +357,6 @@ export function SlidePresenterModal({
       const src = deckSlides[targetIdx]
       if (!src) return
       const insertAt = targetIdx + 1
-      setUndoSnapshot({ slides: deckSlides.map((s) => ({ ...s })), index: safeIndex })
       commitSlides((prev) => {
         const next = [...prev]
         next.splice(insertAt, 0, {
@@ -251,7 +367,7 @@ export function SlidePresenterModal({
       }, true)
       setIndex(insertAt)
     },
-    [commitSlides, deckSlides, safeIndex],
+    [commitSlides, deckSlides],
   )
 
   const handleReorderSlide = (fromIdx: number, toIdx: number) => {
@@ -398,7 +514,6 @@ export function SlidePresenterModal({
     setAgentStatus(null)
 
     const targetIdx = safeIndex
-    const prevSlidesSnapshot = deckSlides.map((s) => ({ ...s }))
 
     try {
       const result = await editSlideWithAgent({
@@ -413,7 +528,6 @@ export function SlidePresenterModal({
       })
 
       const applied = applyDeckOps(deckSlides, result.ops, targetIdx)
-      setUndoSnapshot({ slides: prevSlidesSnapshot, index: targetIdx })
       commitSlides(() => applied.slides, true)
       setIndex(applied.nextIndex)
       if (applied.theme) {
@@ -434,17 +548,44 @@ export function SlidePresenterModal({
     void runAgentSlideEdit(agentPrompt)
   }
 
-  const handleUndoAgentEdit = useCallback(() => {
-    if (!undoSnapshot) return
-    commitSlides(() => undoSnapshot.slides, true)
-    setIndex(undoSnapshot.index)
-    setUndoSnapshot(null)
-    setAgentStatus('Reverted')
-    window.setTimeout(() => setAgentStatus(null), 1800)
-  }, [commitSlides, undoSnapshot])
+  const handleAutoPolishDeck = () => {
+    void runAgentSlideEdit(
+      'Polish every slide in this deck so it fits cleanly with zero text overflow or clipping: tighten wordy paragraphs into concise scannable points, move detailed context into speaker notes, and balance visual templates cleanly across slides.',
+    )
+  }
+
+  const handleUndo = useCallback(() => {
+    if (historyPast.length === 0) return
+    const prevSnap = historyPast[historyPast.length - 1]
+    const currentSnap: DeckSnapshot = {
+      slides: deckSlides.map((s) => ({ ...s })),
+      index: safeIndex,
+    }
+    setHistoryPast((past) => past.slice(0, -1))
+    setHistoryFuture((future) => [currentSnap, ...future.slice(0, MAX_UNDO_HISTORY - 1)])
+    commitSlides(() => prevSnap.slides, true, false)
+    setIndex(prevSnap.index)
+    setAgentStatus('Undone')
+    window.setTimeout(() => setAgentStatus(null), 1500)
+  }, [commitSlides, deckSlides, historyPast, safeIndex])
+
+  const handleRedo = useCallback(() => {
+    if (historyFuture.length === 0) return
+    const nextSnap = historyFuture[0]
+    const currentSnap: DeckSnapshot = {
+      slides: deckSlides.map((s) => ({ ...s })),
+      index: safeIndex,
+    }
+    setHistoryFuture((future) => future.slice(1))
+    setHistoryPast((past) => [...past.slice(-(MAX_UNDO_HISTORY - 1)), currentSnap])
+    commitSlides(() => nextSnap.slides, true, false)
+    setIndex(nextSnap.index)
+    setAgentStatus('Redone')
+    window.setTimeout(() => setAgentStatus(null), 1500)
+  }, [commitSlides, deckSlides, historyFuture, safeIndex])
 
   const handleSavePptx = async () => {
-    if (savingPptx || deckSlides.length === 0) return
+    if (savingPptx || savingPdf || deckSlides.length === 0) return
 
     // Open Save File Picker immediately on click so browser gesture activation is fresh
     const picked = await pickPptxSaveHandle(deckTitle)
@@ -465,11 +606,57 @@ export function SlidePresenterModal({
     }
   }
 
+  const handleSavePdf = async () => {
+    if (savingPdf || savingPptx || deckSlides.length === 0) return
+    const picked = await pickSlidesPdfSaveHandle(deckTitle)
+    if (picked === 'aborted') return
+
+    setSavingPdf(true)
+    setAgentError(null)
+    try {
+      const ok = await exportSlidesAsPdf(deckTitle, deckSlides, theme, picked)
+      if (ok) {
+        setSavedPdf(true)
+        window.setTimeout(() => setSavedPdf(false), 2200)
+      }
+    } catch (err) {
+      setAgentError(err instanceof Error ? err.message : 'Could not save PDF file.')
+    } finally {
+      setSavingPdf(false)
+    }
+  }
+
   useEffect(() => {
-    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement))
+    const onFsChange = () => {
+      const active = Boolean(document.fullscreenElement)
+      setIsFullscreen(active)
+      if (!active) {
+        setLaserOn(false)
+        setLaserPos(null)
+      } else {
+        setFsHudVisible(true)
+      }
+    }
     document.addEventListener('fullscreenchange', onFsChange)
     return () => document.removeEventListener('fullscreenchange', onFsChange)
   }, [])
+
+  const handleFullscreenMouseMove = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!isFullscreen) return
+      if (laserOn) {
+        setLaserPos({ x: e.clientX, y: e.clientY })
+      }
+      setFsHudVisible(true)
+      if (fsHudTimerRef.current !== null) {
+        window.clearTimeout(fsHudTimerRef.current)
+      }
+      fsHudTimerRef.current = window.setTimeout(() => {
+        setFsHudVisible(false)
+      }, 2200)
+    },
+    [isFullscreen, laserOn],
+  )
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -509,10 +696,27 @@ export function SlidePresenterModal({
 
       if (isTyping) return
 
-      // Ctrl+Z / Cmd+Z undoes last deck change when not typing
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && undoSnapshot) {
-        e.preventDefault()
-        handleUndoAgentEdit()
+      // Ctrl+Z / Cmd+Z (Undo) and Ctrl+Y / Cmd+Shift+Z (Redo) when not typing
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+        if (historyPast.length > 0) {
+          e.preventDefault()
+          handleUndo()
+        }
+        return
+      }
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        (e.key.toLowerCase() === 'y' || (e.shiftKey && e.key.toLowerCase() === 'z'))
+      ) {
+        if (historyFuture.length > 0) {
+          e.preventDefault()
+          handleRedo()
+        }
+        return
+      }
+
+      if (e.key.toLowerCase() === 'l' && isFullscreen) {
+        setLaserOn((v) => !v)
         return
       }
 
@@ -549,10 +753,13 @@ export function SlidePresenterModal({
     deckSlides.length,
     gridView,
     handleDuplicateSlide,
-    handleUndoAgentEdit,
+    handleRedo,
+    handleUndo,
+    historyFuture.length,
+    historyPast.length,
+    isFullscreen,
     safeIndex,
     toggleFullscreen,
-    undoSnapshot,
     zoomedImg,
   ])
 
@@ -565,10 +772,11 @@ export function SlidePresenterModal({
   return createPortal(
     <div
       ref={rootRef}
-      className="studio-presenter-overlay"
+      className={`studio-presenter-overlay ${isFullscreen ? 'is-fullscreen' : ''} ${laserOn ? 'is-laser-active' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label={`Presenting ${deckTitle}`}
+      onMouseMove={handleFullscreenMouseMove}
     >
       <input
         ref={fileInputRef}
@@ -578,7 +786,8 @@ export function SlidePresenterModal({
         onChange={handleAttachImage}
       />
 
-      {/* Top Bar */}
+      {/* Top Bar (hidden in true Fullscreen Presenter Mode) */}
+      {!isFullscreen ? (
       <header className="studio-presenter-top">
         <div className="studio-presenter-title-wrap">
           <button
@@ -666,8 +875,19 @@ export function SlidePresenterModal({
 
           <button
             type="button"
+            className="studio-presenter-pill"
+            disabled={savingPdf || savingPptx}
+            onClick={() => void handleSavePdf()}
+            title="Save 16:9 presentation as PDF"
+          >
+            {savedPdf ? <CheckIcon size={12} /> : <DownloadIcon size={12} />}
+            <span>{savingPdf ? 'Saving…' : savedPdf ? 'Saved .pdf' : 'PDF'}</span>
+          </button>
+
+          <button
+            type="button"
             className="studio-presenter-pptx-btn"
-            disabled={savingPptx}
+            disabled={savingPptx || savingPdf}
             onClick={() => void handleSavePptx()}
             title="Save as editable PowerPoint (.pptx)"
           >
@@ -701,10 +921,11 @@ export function SlidePresenterModal({
           </button>
         </div>
       </header>
+      ) : null}
 
       {/* Main Workspace: Slide Rail + 16:9 Canvas */}
       <div className="studio-presenter-workspace">
-        {showRail ? (
+        {showRail && !isFullscreen ? (
           <aside className="studio-presenter-rail" aria-label="Slide list">
             <button
               type="button"
@@ -759,6 +980,13 @@ export function SlidePresenterModal({
                           ⋮⋮
                         </span>
                       </span>
+                      <MiniSlidePreview
+                        kind={slideKind}
+                        hasVisual={Boolean(
+                          resolvedLayouts[idx]?.hasDiagram || resolvedLayouts[idx]?.hasImage,
+                        )}
+                        imageSrc={s.imageSrc}
+                      />
                       <span className="studio-presenter-thumb-title">
                         {s.title || 'Untitled slide'}
                       </span>
@@ -846,6 +1074,13 @@ export function SlidePresenterModal({
                           </button>
                         </div>
                       </div>
+                      <MiniSlidePreview
+                        kind={resolvedLayouts[idx]?.kind ?? 'standard'}
+                        hasVisual={Boolean(
+                          resolvedLayouts[idx]?.hasDiagram || resolvedLayouts[idx]?.hasImage,
+                        )}
+                        imageSrc={s.imageSrc}
+                      />
                       <h3 className="studio-presenter-grid-title">{s.title || 'Untitled slide'}</h3>
                       <p className="studio-presenter-grid-preview">
                         {(s.bodyMarkdown || '').replace(/```[\s\S]*?```/g, '[Visual diagram]').replace(/[#*_`]/g, '').slice(0, 150)}
@@ -1018,7 +1253,8 @@ export function SlidePresenterModal({
             </div>
           )}
 
-          {/* Presentation Copilot Bar (exact width matched to 1280×720 scaled slide) */}
+          {/* Presentation Copilot Bar (hidden in Fullscreen) */}
+          {!isFullscreen ? (
           <form className="studio-presenter-agent-bar" onSubmit={handleAgentSubmit}>
             <div
               className="studio-presenter-agent-input-wrap"
@@ -1037,7 +1273,7 @@ export function SlidePresenterModal({
                     ? 'Updating presentation…'
                     : 'Ask to edit any slide or the whole deck (e.g. "tighten slides 1–3", "add a closing slide")…'
                 }
-                disabled={agentBusy || savingPptx}
+                disabled={agentBusy || savingPptx || savingPdf}
                 aria-label="Ask presentation assistant"
               />
               {agentError ? (
@@ -1047,27 +1283,38 @@ export function SlidePresenterModal({
               ) : agentStatus ? (
                 <span className="studio-presenter-agent-pill is-ok">{agentStatus}</span>
               ) : null}
-              {undoSnapshot && !agentBusy ? (
+              {historyPast.length > 0 && !agentBusy ? (
                 <button
                   type="button"
                   className="studio-presenter-agent-undo"
-                  onClick={handleUndoAgentEdit}
-                  title="Undo last change (Ctrl+Z)"
+                  onClick={handleUndo}
+                  title="Undo (Ctrl+Z)"
                 >
                   Undo
+                </button>
+              ) : null}
+              {historyFuture.length > 0 && !agentBusy ? (
+                <button
+                  type="button"
+                  className="studio-presenter-agent-undo"
+                  onClick={handleRedo}
+                  title="Redo (Ctrl+Y)"
+                >
+                  Redo
                 </button>
               ) : null}
               <button
                 type="submit"
                 className="studio-presenter-agent-send"
-                disabled={agentBusy || savingPptx || !agentPrompt.trim()}
+                disabled={agentBusy || savingPptx || savingPdf || !agentPrompt.trim()}
               >
                 {agentBusy ? 'Working…' : 'Send'}
               </button>
             </div>
           </form>
+          ) : null}
 
-          {showNotes ? (
+          {showNotes && !isFullscreen ? (
             <div className="studio-presenter-notes">
               <div className="studio-presenter-notes-head">
                 <span className="studio-presenter-notes-label">Speaker Notes</span>
@@ -1091,7 +1338,7 @@ export function SlidePresenterModal({
           ) : null}
         </div>
 
-        {showDesignDrawer ? (
+        {showDesignDrawer && !isFullscreen ? (
           <SlideTemplateDrawer
             activeLayout={current.layout ?? 'auto'}
             activeTheme={theme}
@@ -1099,18 +1346,73 @@ export function SlidePresenterModal({
             hasImage={Boolean(current.imageSrc)}
             editMode={editMode}
             sourceEditMode={sourceEditMode}
+            autoPolishing={agentBusy}
             onChangeScope={setTemplateScope}
             onSelectLayout={handleTryTemplate}
             onSelectTheme={setTheme}
             onAttachImage={() => fileInputRef.current?.click()}
             onRemoveImage={() => updateCurrentSlide({ imageSrc: undefined }, true)}
             onToggleSourceEdit={() => setSourceEditMode((s) => !s)}
+            onAutoPolishDeck={handleAutoPolishDeck}
             onClose={() => setShowDesignDrawer(false)}
           />
         ) : null}
       </div>
 
-      {/* Bottom Progress & Navigation */}
+      {/* True Fullscreen Fade-In Presenter HUD + Optional Laser Pointer */}
+      {isFullscreen ? (
+        <>
+          <div className={`studio-fs-hud ${fsHudVisible ? 'is-visible' : ''}`}>
+            <button
+              type="button"
+              className="studio-fs-hud-btn"
+              disabled={safeIndex <= 0}
+              onClick={() => setIndex((i) => Math.max(0, i - 1))}
+              title="Previous slide (←)"
+            >
+              <ArrowLeftIcon size={13} />
+            </button>
+            <span className="studio-fs-hud-counter">
+              {padNum(safeIndex + 1)} / {padNum(deckSlides.length)}
+            </span>
+            <button
+              type="button"
+              className="studio-fs-hud-btn"
+              disabled={safeIndex >= deckSlides.length - 1}
+              onClick={() => setIndex((i) => Math.min(deckSlides.length - 1, i + 1))}
+              title="Next slide (→)"
+            >
+              <ArrowRightIcon size={13} />
+            </button>
+            <span className="studio-fs-hud-sep" aria-hidden="true" />
+            <button
+              type="button"
+              className={`studio-fs-hud-btn ${laserOn ? 'is-active' : ''}`}
+              onClick={() => setLaserOn((v) => !v)}
+              title="Toggle laser pointer (L)"
+            >
+              <span className="studio-fs-laser-icon" aria-hidden="true" />
+              <span>Laser</span>
+            </button>
+            <button
+              type="button"
+              className="studio-fs-hud-btn"
+              onClick={toggleFullscreen}
+              title="Exit fullscreen (F)"
+            >
+              Exit
+            </button>
+          </div>
+          {laserOn && laserPos ? (
+            <div
+              className="studio-fs-laser-dot"
+              style={{ transform: `translate3d(${laserPos.x}px, ${laserPos.y}px, 0)` }}
+              aria-hidden="true"
+            />
+          ) : null}
+        </>
+      ) : (
+      /* Bottom Progress & Navigation */
       <footer className="studio-presenter-foot">
         <div className="studio-presenter-progress">
           <div className="studio-presenter-progress-fill" style={{ width: `${progressPct}%` }} />
@@ -1162,6 +1464,7 @@ export function SlidePresenterModal({
           </div>
         </div>
       </footer>
+      )}
 
       <FigureLightbox
         src={zoomedImg}

@@ -154,12 +154,14 @@ export interface SlideTemplateDrawerProps {
   hasImage: boolean
   editMode: boolean
   sourceEditMode: boolean
+  autoPolishing?: boolean
   onChangeScope: (scope: TemplateApplyScope) => void
   onSelectLayout: (layout: SlideLayoutType) => void
   onSelectTheme: (theme: PresentationTheme) => void
   onAttachImage: () => void
   onRemoveImage: () => void
   onToggleSourceEdit: () => void
+  onAutoPolishDeck: () => void
   onClose: () => void
 }
 
@@ -176,12 +178,14 @@ export const SlideTemplateDrawer = memo(function SlideTemplateDrawer({
   hasImage,
   editMode,
   sourceEditMode,
+  autoPolishing = false,
   onChangeScope,
   onSelectLayout,
   onSelectTheme,
   onAttachImage,
   onRemoveImage,
   onToggleSourceEdit,
+  onAutoPolishDeck,
   onClose,
 }: SlideTemplateDrawerProps) {
   return (
@@ -273,6 +277,15 @@ export const SlideTemplateDrawer = memo(function SlideTemplateDrawer({
         <section className="studio-design-section">
           <span className="studio-design-label">Slide Media & Actions</span>
           <div className="studio-design-actions">
+            <button
+              type="button"
+              className="studio-design-action-btn is-accent"
+              disabled={autoPolishing}
+              onClick={onAutoPolishDeck}
+              title="Tighten copy, fix overflow, and balance templates across all slides"
+            >
+              {autoPolishing ? 'Polishing Deck…' : 'Auto-Polish Entire Deck'}
+            </button>
             <button
               type="button"
               className="studio-design-action-btn"

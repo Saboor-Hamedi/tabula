@@ -41,10 +41,8 @@ import {
   PlayIcon,
   SearchIcon,
   SlidersIcon,
-  SparklesIcon,
   StopIcon,
   TableIcon,
-  ZapIcon,
 } from '../common/Icons'
 import { useSessionActions, useSessionState } from '../SessionProvider'
 import { AudioBriefingCard, type AudioPlaybackStatus } from './studio/AudioBriefingCard'
@@ -76,21 +74,19 @@ function savePinnedIds(sessionId: string, ids: string[]): void {
 function iconForTemplate(tpl: StudioTemplate) {
   switch (tpl.id) {
     case 'executive-report':
-    case 'slide-deck':
-      return FileIcon
     case 'briefing-doc':
-    case 'risks-actions':
-      return ZapIcon
+    case 'slide-deck':
     case 'study-guide':
-    case 'flashcards':
-    case 'practice-quiz':
-      return SparklesIcon
-    case 'faq':
-      return SearchIcon
+      return FileIcon
+    case 'risks-actions':
     case 'timeline':
       return ActivityIcon
+    case 'flashcards':
+    case 'practice-quiz':
     case 'comparison':
       return TableIcon
+    case 'faq':
+      return SearchIcon
     case 'mind-map':
     case 'visual-chart':
       return BarChartIcon
@@ -135,12 +131,12 @@ export interface StudioPanelProps {
  * - Searchable, pinnable Studio Outputs library with Listen, Copy, Jump, and PDF download
  */
 export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
-  const { activeSession, messages, isStreaming, pythonResult } = useSessionState()
+  const { activeSession, messages, isStreaming, pythonResult, model } = useSessionState()
   const { sendMessage } = useSessionActions()
 
   const sessionId = activeSession?.id ?? 'default'
 
-  // Customize controls
+  // Studio controls & collapsible study decks
   const [category, setCategory] = useState<StudioCategory>('all')
   const [customizeOpen, setCustomizeOpen] = useState(false)
   const [customFocus, setCustomFocus] = useState('')
@@ -148,10 +144,9 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
   const [tone, setTone] = useState<StudioTone>('executive')
   const [language, setLanguage] = useState<string>('English')
   const [excludedSources, setExcludedSources] = useState<Record<string, boolean>>({})
-
-  // Interactive deck toggles (collapsed until user opens or items exist)
   const [deckOpen, setDeckOpen] = useState(false)
   const [quizOpen, setQuizOpen] = useState(false)
+
   const [presentingDeck, setPresentingDeck] = useState<{
     id: string
     title: string
@@ -274,7 +269,6 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
 
   const flashcards = useMemo(() => extractFlashcardsFromMessages(messages), [messages])
   const showDeckBody = deckOpen || flashcards.length > 0
-
   const quizQuestions = useMemo(() => extractQuizQuestionsFromMessages(messages), [messages])
   const showQuizBody = quizOpen || quizQuestions.length > 0
 
@@ -481,17 +475,20 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
 
   return (
     <div className="studio-panel">
-      {/* 1. Audio Overview */}
+      {/* 1. Fixed-Height Voice-Synced Audio Briefing */}
       <AudioBriefingCard
         targetMessage={audioTargetMessage}
         isStreaming={isStreaming}
+        preferredLanguage={language}
+        model={model}
+        onLanguageChange={setLanguage}
         onGenerateBriefing={handleGenerateAudioBrief}
         autoPlaySignal={audioPlaySignal}
         stopSignal={audioStopSignal}
         onPlaybackChange={setAudioPlayback}
       />
 
-      {/* 2. Create Generators */}
+      {/* 2. Studio Generators (Crisp 2-Column Cards) */}
       <div className="studio-section">
         <div className="studio-section-head">
           <span className="studio-section-title">Create</span>
@@ -633,7 +630,7 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
         </div>
       </div>
 
-      {/* 3. Interactive Study Flashcards */}
+      {/* 3. Interactive Study Cards (Clean Collapsible, Zero Sparkles) */}
       <div className="studio-section">
         <div className="studio-section-head">
           <button
@@ -655,9 +652,7 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
               className="studio-inline-action"
               disabled={isStreaming}
               onClick={handleGenerateFlashcards}
-              title="Generate interactive study flashcards from your sources"
             >
-              <SparklesIcon size={11} />
               <span>Generate</span>
             </button>
           )}
@@ -694,9 +689,7 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
               className="studio-inline-action"
               disabled={isStreaming}
               onClick={handleGenerateQuiz}
-              title="Generate an interactive multiple-choice practice quiz"
             >
-              <SparklesIcon size={11} />
               <span>Generate</span>
             </button>
           )}
@@ -712,59 +705,54 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
         ) : null}
       </div>
 
-      {/* 4. Export Report */}
-      <div className="studio-section">
-        <div className="studio-section-head">
-          <span className="studio-section-title">Export Report</span>
-        </div>
-        <div className="studio-export-row is-grid-2x2">
+      {/* 4. Compact Single-Row Export Bar */}
+      <div className="studio-v2-export">
+        <span className="studio-v2-export-label">Export</span>
+        <div className="studio-v2-export-btns">
           <button
             type="button"
-            className="studio-export-btn is-primary"
+            className="studio-v2-exp-btn is-primary"
             disabled={messages.length === 0 || exporting !== null}
             onClick={() => void handleExportAllPdf()}
-            title="Save entire chat (tables, charts & images) as a clean PDF"
+            title="Save entire chat as PDF"
           >
-            {exportedKey === 'pdf' ? <CheckIcon size={12} /> : <DownloadIcon size={12} />}
-            <span>{exporting === 'pdf' ? 'Saving…' : exportedKey === 'pdf' ? 'Saved' : 'PDF'}</span>
+            {exportedKey === 'pdf' ? <CheckIcon size={11} /> : <DownloadIcon size={11} />}
+            <span>{exporting === 'pdf' ? '…' : 'PDF'}</span>
           </button>
           <button
             type="button"
-            className="studio-export-btn"
+            className="studio-v2-exp-btn"
             disabled={messages.length === 0 || exporting !== null}
             onClick={() => void handleExportAllDocx()}
-            title="Export report as Word (.docx)"
+            title="Export as Word (.docx)"
           >
-            {exportedKey === 'docx' ? <CheckIcon size={12} /> : <DownloadIcon size={12} />}
-            <span>{exporting === 'docx' ? 'Saving…' : 'Word'}</span>
+            <span>{exporting === 'docx' ? '…' : 'Word'}</span>
           </button>
           <button
             type="button"
-            className="studio-export-btn"
+            className="studio-v2-exp-btn"
             disabled={messages.length === 0 || exporting !== null}
             onClick={handleExportAllMarkdown}
-            title="Export report as Markdown (.md)"
+            title="Export as Markdown"
           >
-            {exportedKey === 'md' ? <CheckIcon size={12} /> : <DownloadIcon size={12} />}
-            <span>Markdown</span>
+            <span>MD</span>
           </button>
           <button
             type="button"
-            className="studio-export-btn"
+            className="studio-v2-exp-btn"
             disabled={messages.length === 0 || exporting !== null}
             onClick={handleExportAllTxt}
-            title="Export report as plain text (.txt)"
+            title="Export as plain text"
           >
-            {exportedKey === 'txt' ? <CheckIcon size={12} /> : <DownloadIcon size={12} />}
-            <span>Text</span>
+            <span>TXT</span>
           </button>
         </div>
       </div>
 
-      {/* 5. Studio Outputs Library */}
+      {/* 5. Always-Visible Studio Outputs */}
       <div className="studio-section">
         <div className="studio-section-head">
-          <span className="studio-section-title">Studio Outputs</span>
+          <span className="studio-section-title">Outputs</span>
           <div className="studio-head-right">
             {pinnedIds.length > 0 ? (
               <button
@@ -798,7 +786,7 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
         {filteredOutputs.length === 0 ? (
           <div className="studio-empty">
             {generatedOutputs.length === 0
-              ? 'Pick any tool above to generate a report, deck, study guide, or mind map.'
+              ? 'Select a tool above to generate a report, slide deck, or study guide.'
               : 'No matching outputs.'}
           </div>
         ) : (
@@ -923,6 +911,7 @@ export function StudioPanel({ onSwitchToChat }: StudioPanelProps) {
           </div>
         )}
       </div>
+
       {presentingDeck ? (
         <SlidePresenterModal
           sessionId={sessionId}

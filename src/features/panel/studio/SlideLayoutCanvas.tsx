@@ -45,6 +45,21 @@ function InlineText({
   multiline?: boolean
   ariaLabel?: string
 }) {
+  const handleFormatKeyDown = (e: React.KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
+      const el = e.currentTarget
+      const start = el.selectionStart ?? 0
+      const end = el.selectionEnd ?? 0
+      if (end > start) {
+        e.preventDefault()
+        const selected = value.slice(start, end)
+        const isWrapped = selected.startsWith('**') && selected.endsWith('**') && selected.length > 4
+        const replacement = isWrapped ? selected.slice(2, -2) : `**${selected}**`
+        onChange(value.slice(0, start) + replacement + value.slice(end))
+      }
+    }
+  }
+
   if (!multiline) {
     return (
       <input
@@ -52,6 +67,7 @@ function InlineText({
         className={`slide-inline-edit is-singleline ${className}`}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={handleFormatKeyDown}
         placeholder={placeholder}
         aria-label={ariaLabel}
       />
@@ -68,6 +84,7 @@ function InlineText({
         className="slide-inline-edit is-multiline"
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={handleFormatKeyDown}
         placeholder={placeholder}
         aria-label={ariaLabel}
       />

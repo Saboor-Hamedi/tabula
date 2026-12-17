@@ -45,17 +45,105 @@ export interface Flashcard {
   sourceMessageId: string
 }
 
-export const STUDIO_LANGUAGES = [
-  'English',
-  'Spanish',
-  'French',
-  'German',
-  'Arabic',
-  'Persian',
-  'Chinese',
-  'Japanese',
-  'Portuguese',
-] as const
+export const STUDIO_LANGUAGES = ['English', 'Bahasa Indonesia', 'Chinese'] as const
+
+export type StudioLanguage = (typeof STUDIO_LANGUAGES)[number]
+
+const STUDIO_LANGUAGE_BCP47: Record<string, string> = {
+  english: 'en-US',
+  'bahasa indonesia': 'id-ID',
+  indonesian: 'id-ID',
+  chinese: 'zh-CN',
+}
+
+export function studioLanguageToBcp47(lang: string): 'en-US' | 'id-ID' | 'zh-CN' {
+  const key = (lang || '').trim().toLowerCase()
+  if (key.includes('indonesia') || key === 'id' || key === 'id-id') return 'id-ID'
+  if (key.includes('chinese') || key === 'zh' || key === 'zh-cn') return 'zh-CN'
+  return 'en-US'
+}
+
+/**
+ * Detects whether a spoken script is English (`en-US`), Bahasa Indonesia (`id-ID`),
+ * or Chinese (`zh-CN`), falling back to the user's selected Studio language.
+ */
+export function detectSpeechLang(text: string, preferredLanguage?: string): 'en-US' | 'id-ID' | 'zh-CN' {
+  const sample = (text || '').slice(0, 1200)
+  if (sample.trim().length >= 8) {
+    if (/[\u4e00-\u9fff]/.test(sample)) return 'zh-CN'
+
+    const lower = ` ${sample.toLowerCase()} `
+    const idHits = (
+      lower.match(
+        /\b(yang|dan|untuk|dengan|dalam|tidak|adalah|dari|pada|ini|itu|kita|dapat|secara|atau|oleh|akan|lebih|sebagai|karena|harus|belajar|pembelajaran|bahwa|tentang|merupakan)\b/g,
+      ) || []
+    ).length
+    const enHits = (
+      lower.match(
+        /\b(the|and|that|with|from|this|have|your|into|their|about|which|would|there|should|because|through|learning|between|summary)\b/g,
+      ) || []
+    ).length
+
+    if (idHits >= 3 && idHits > enHits) return 'id-ID'
+    if (enHits >= 3 && enHits >= idHits) return 'en-US'
+  }
+
+  const prefKey = (preferredLanguage || '').trim().toLowerCase()
+  if (prefKey && STUDIO_LANGUAGE_BCP47[prefKey]) {
+    return STUDIO_LANGUAGE_BCP47[prefKey] as 'en-US' | 'id-ID' | 'zh-CN'
+  }
+  return 'en-US'
+}
+
+/**
+ * Picks the highest-quality native voice for `en-US`, `id-ID`, or `zh-CN`,
+ * strongly preferring Natural / Neural / Google / Online voices and avoiding
+ * robotic legacy desktop SAPI voices whenever a better voice is installed.
+ */
+export function pickBestVoiceForLang(
+  voices: SpeechSynthesisVoice[],
+  langTag: string,
+): SpeechSynthesisVoice | null {
+  if (voices.length === 0) return null
+  const norm = langTag.toLowerCase().replace('_', '-')
+  const base = norm.split('-')[0]
+
+  const rankVoice = (v: SpeechSynthesisVoice): number => {
+    const vLang = (v.lang || '').toLowerCase().replace('_', '-')
+    const vBase = vLang.split('-')[0]
+    let score = 0
+    if (vLang === norm) score += 100
+    else if (vBase === base) score += 60
+    else return -1
+
+    const name = (v.name || '').toLowerCase()
+    if (name.includes('natural') || name.includes('neural')) score += 40
+    if (name.includes('google')) score += 32
+    if (name.includes('online')) score += 24
+    if (name.includes('samantha') || name.includes('enhanced') || name.includes('premium')) score += 20
+    // Deprioritize robotic legacy Windows SAPI desktop voices
+    if (
+      name.includes('microsoft david') ||
+      name.includes('microsoft zira') ||
+      name.includes('microsoft mark')
+    ) {
+      score -= 35
+    }
+    if (v.default) score += 3
+    return score
+  }
+
+  let best: SpeechSynthesisVoice | null = null
+  let bestScore = -1000
+  for (const v of voices) {
+    const s = rankVoice(v)
+    if (s >= 0 && s > bestScore) {
+      bestScore = s
+      best = v
+    }
+  }
+  return best
+}
 
 export const STUDIO_TEMPLATES: readonly StudioTemplate[] = [
   {
@@ -209,7 +297,9 @@ export function buildStudioPrompt(
   if (toneNote) parts.push(toneNote)
 
   if (options.language && options.language !== 'English') {
-    parts.push(`Write the entire response in ${options.language}.`)
+    parts.push(
+      `Write 100% of the response—including the title, section headings, table headers, and examples—strictly in natural, fluent ${options.language}. Translate concepts from English sources into ${options.language} and do NOT mix English sentences or phrases into the output.`,
+    )
   }
 
   parts.push(DIRECT_PUBLICATION_RULE)
@@ -227,7 +317,9 @@ export function buildAudioBriefingPrompt(options: StudioCustomizeOptions): strin
     parts.push(`Focus specifically on these sources: ${options.selectedSources.join(', ')}.`)
   }
   if (options.language && options.language !== 'English') {
-    parts.push(`Write the entire script in ${options.language}.`)
+    parts.push(
+      `Write 100% of the spoken script—including the title, transitions, terms, and examples—strictly in natural, fluent ${options.language}. Translate all concepts from English sources into ${options.language} so a native speaker can read it aloud seamlessly without switching back to English.`,
+    )
   }
   parts.push(DIRECT_PUBLICATION_RULE)
   return parts.join(' ')

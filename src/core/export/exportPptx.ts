@@ -733,7 +733,21 @@ export async function exportSlidesAsPptx(
     })
 
     if (item.isCover || item.layout?.kind === 'section-divider') {
-      // Crisp editorial cover slide
+      // Subtle giant architectural slide number watermark in bottom-right
+      slide.addText(padNum(idx + 1), {
+        x: 9.2,
+        y: 4.35,
+        w: 3.6,
+        h: 2.35,
+        fontFace: FONT,
+        fontSize: 120,
+        bold: true,
+        color: palette.isDark ? '222733' : 'E8ECF2',
+        align: 'right',
+        valign: 'bottom',
+      })
+
+      // Crisp editorial cover / section divider slide
       slide.addShape(pptx.ShapeType.rect, {
         x: 0.85,
         y: 1.8,
