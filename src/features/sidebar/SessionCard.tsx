@@ -5,6 +5,7 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   ExternalIcon,
+  FileIcon,
   TableIcon,
   TrashIcon,
 } from '../common/Icons'
@@ -35,20 +36,22 @@ export const SessionCard = memo(function SessionCard({
   onSelect,
 }: SessionCardProps) {
   const { spreadsheetSource } = useSessionState()
-  const { openSpreadsheet, removeSessionTable } = useSessionActions()
+  const { openSpreadsheet, removeSessionTable, removeSessionDocument, downloadSessionDocument } =
+    useSessionActions()
   const userTables = useMemo(
     () => (session?.tables ?? []).filter((t) => !t.generated),
     [session?.tables],
   )
+  const documents = useMemo(() => session?.documents ?? [], [session?.documents])
   const fileGroups = useMemo(
     () => groupTablesBySourceFile(userTables, session.fileName),
     [userTables, session.fileName],
   )
-  const fileCount = fileGroups.length
+  const fileCount = fileGroups.length + documents.length
   const hasMultipleFiles = fileCount >= 2
   const canDragToChat = userTables.length > 0
   const showChildren = expanded && hasMultipleFiles
-  const singleGroup = fileCount === 1 ? fileGroups[0] : null
+  const singleGroup = fileGroups.length === 1 && documents.length === 0 ? fileGroups[0] : null
 
   const openTableInExcel = (tableName?: string) => {
     openSpreadsheet({
@@ -109,7 +112,7 @@ export const SessionCard = memo(function SessionCard({
         </button>
 
         <div className="session-actions">
-          {fileCount > 0 ? (
+          {userTables.length > 0 ? (
             <button
               type="button"
               className="icon-btn is-sm"
@@ -179,6 +182,36 @@ export const SessionCard = memo(function SessionCard({
               </div>
             )
           })}
+          {documents.map((doc) => (
+            <div key={`doc-${doc.key}`} className="session-subfile-row">
+              <button
+                type="button"
+                className="session-subfile-item"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  if (!active) onSelect(session.id)
+                  void downloadSessionDocument(session.id, doc.fileName)
+                }}
+                title={`${doc.fileName} (${doc.fileType.toUpperCase()} · ${doc.pageCount}p · ${doc.chunkCount} embedded chunks) — Click to download`}
+              >
+                <FileIcon size={12} className="session-subfile-icon" />
+                <span className="session-subfile-name">{doc.fileName}</span>
+                <span className="session-subfile-rows">{doc.pageCount}p</span>
+              </button>
+              <button
+                type="button"
+                className="session-subfile-del-btn"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  void removeSessionDocument(session.id, doc.fileName)
+                }}
+                title={`Remove ${doc.fileName}`}
+                aria-label={`Remove ${doc.fileName}`}
+              >
+                <TrashIcon size={11} />
+              </button>
+            </div>
+          ))}
         </div>
       ) : null}
     </div>

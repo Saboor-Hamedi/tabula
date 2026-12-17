@@ -30,7 +30,7 @@ export interface SidebarProps {
 }
 
 function toRailMonogram(name: string): string {
-  const clean = name.replace(/\.(csv|xlsx|xls)$/i, '').replace(/[^a-zA-Z0-9\s_-]+/g, ' ').trim()
+  const clean = name.replace(/\.(csv|xlsx|xls|pdf|docx|doc)$/i, '').replace(/[^a-zA-Z0-9\s_-]+/g, ' ').trim()
   const parts = clean.split(/[\s_-]+/).filter(Boolean)
   if (parts.length >= 2) {
     return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
@@ -89,6 +89,7 @@ export function Sidebar({
     return sessions.filter(
       (s) =>
         s.fileName.toLowerCase().includes(q) ||
+        (s.documents ?? []).some((d) => d.fileName.toLowerCase().includes(q)) ||
         (s.tables ?? [])
           .filter((t) => !t.generated)
           .some(
@@ -143,7 +144,9 @@ export function Sidebar({
       if (collapsed) {
         offsets[i + 1] = offsets[i] + RAIL_ROW_HEIGHT
       } else {
-        const fileCount = groupTablesBySourceFile(s.tables ?? [], s.fileName).length
+        const fileCount =
+          groupTablesBySourceFile(s.tables ?? [], s.fileName).length +
+          (s.documents?.length ?? 0)
         const expanded = isSessionExpanded(s.id, fileCount)
         const itemHeight =
           SESSION_BASE_HEIGHT +
@@ -293,7 +296,7 @@ export function Sidebar({
               title={
                 trialExpired
                   ? 'Trial ended — upgrade to add new datasets'
-                  : 'Attach CSV or Excel to current session (or add new source)'
+                  : 'Attach CSV, Excel, PDF, or Word document to current session'
               }
             >
               <span>{trialExpired ? 'Upgrade' : '+ File'}</span>
@@ -350,7 +353,7 @@ export function Sidebar({
                 <EmptyPlaceholder
                   icon={<DatabaseIcon size={17} />}
                   title="No sessions yet"
-                  description="Drop a CSV or Excel file to start analyzing."
+                  description="Drop a CSV, Excel, PDF, or Word file to start analyzing."
                 />
               )
             }
@@ -392,10 +395,9 @@ export function Sidebar({
                   >
                     {visibleSessions.map((session) => {
                       const isActive = session.id === activeSession?.id
-                      const userFileCount = groupTablesBySourceFile(
-                        session.tables ?? [],
-                        session.fileName,
-                      ).length
+                      const userFileCount =
+                        groupTablesBySourceFile(session.tables ?? [], session.fileName).length +
+                        (session.documents?.length ?? 0)
                       const expanded = isSessionExpanded(session.id, userFileCount)
                       return (
                         <SessionCard

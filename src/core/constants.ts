@@ -45,7 +45,9 @@ export const PROMPT_MAX_TABLES = 30
 /** Tables shown in the welcome message. */
 export const WELCOME_MAX_TABLES = 5
 
-export const ACCEPTED_EXTENSIONS = ['.csv', '.xlsx'] as const
+export const SPREADSHEET_EXTENSIONS = ['.csv', '.xlsx'] as const
+export const DOCUMENT_EXTENSIONS = ['.pdf', '.docx', '.doc'] as const
+export const ACCEPTED_EXTENSIONS = ['.csv', '.xlsx', '.pdf', '.docx', '.doc'] as const
 
 export const CSV_READ_OPTIONS = 'header = true, sample_size = -1, ignore_errors = true'
 

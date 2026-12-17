@@ -61,11 +61,20 @@ import {
 import {
   clearPersistedWorkspace,
   deletePersistedSession,
+  loadSessionAttachedFile,
+  loadSessionAttachedFiles,
   loadSessionFile,
   saveActiveSessionId,
   savePersistedSession,
+  saveSessionAttachedFile,
   saveSessionFile,
 } from "../core/storage/persistence";
+import {
+  clearAllDocumentCaches,
+  evictSessionDocumentCache,
+  ingestDocumentFile,
+  removeSessionDocument as removeStoredSessionDocument,
+} from "../core/documents/documentStore";
 import { getWorkspaceScope, stickyNotesStorageKey } from "../core/storage/scope";
 import {
   getPanelOpen,
@@ -106,6 +115,7 @@ import { useWorkspacePersistence } from "./session/useWorkspacePersistence";
 import type {
   ChatMessage,
   DatasetDigest,
+  DocumentFileKind,
   ExecutedCodeStep,
   ExecutedCodeTable,
   FileKind,
@@ -173,7 +183,14 @@ function getFileKind(fileName: string): FileKind | null {
   const lower = fileName.toLowerCase();
   if (lower.endsWith(".csv")) return "csv";
   if (lower.endsWith(".xlsx")) return "xlsx";
+  if (lower.endsWith(".pdf")) return "pdf";
+  if (lower.endsWith(".docx")) return "docx";
+  if (lower.endsWith(".doc")) return "doc";
   return null;
+}
+
+function isDocumentKind(kind: FileKind): kind is DocumentFileKind {
+  return kind === "pdf" || kind === "docx" || kind === "doc";
 }
 
 function errorMessage(error: unknown): string {
@@ -312,6 +329,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const bootstrapRef = useRef<Promise<BootstrapResult> | null>(null);
   /** Original files kept in memory so "Open in Excel" never re-reads storage. */
   const fileCacheRef = useRef<Map<string, File>>(new Map());
+  /** Prevents duplicate concurrent uploads of the exact same file from double-drop events. */
+  const activeUploadKeysRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let active = true;
@@ -529,12 +548,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const startedAt = performance.now();
 
       try {
-        updateUploadProgress(queueId, {
-          phase: "ingesting",
-          fileName: file.name,
-          message: "Preparing your tables…",
-        });
-
         const currentSession = activeSessionRef.current;
         const attachToCurrentSession = Boolean(currentSession);
         const sessionId = attachToCurrentSession && currentSession ? currentSession.id : createId();
@@ -542,9 +555,163 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           attachToCurrentSession && currentSession
             ? currentSession.schemaName
             : buildSchemaName(sessionId);
+
+        // Branch 1: PDF / Word (.docx / .doc) documents -> parse & embed directly into IndexedDB
+        if (isDocumentKind(kind)) {
+          updateUploadProgress(queueId, {
+            phase: "ingesting",
+            fileName: file.name,
+            message: "Extracting & embedding document…",
+          });
+
+          const docMeta = await ingestDocumentFile({
+            sessionId,
+            file,
+            kind,
+            scope: workspaceScope,
+            onProgress: (message) =>
+              updateUploadProgress(queueId, {
+                phase: "ingesting",
+                fileName: file.name,
+                message,
+              }),
+          });
+
+          const existingDocs = attachToCurrentSession && currentSession
+            ? (currentSession.documents ?? [])
+            : [];
+          const replacedExisting = existingDocs.some((d) => d.key === docMeta.key);
+          const previousDocSize = existingDocs.find((d) => d.key === docMeta.key)?.fileSize ?? 0;
+          const mergedDocuments = [
+            ...existingDocs.filter((d) => d.key !== docMeta.key),
+            docMeta,
+          ];
+
+          const resolvedName =
+            attachToCurrentSession && currentSession && !isGenericSessionTitle(currentSession.fileName)
+              ? currentSession.fileName
+              : file.name;
+
+          const session: Session = {
+            id: sessionId,
+            fileName: resolvedName,
+            fileType:
+              attachToCurrentSession && currentSession && currentSession.tables.length > 0
+                ? currentSession.fileType
+                : kind,
+            fileSize:
+              attachToCurrentSession && currentSession
+                ? Math.max(0, (currentSession.fileSize || 0) - previousDocSize) + file.size
+                : file.size,
+            uploadedAt:
+              attachToCurrentSession && currentSession ? currentSession.uploadedAt : Date.now(),
+            schemaName: targetSchemaName,
+            tables: attachToCurrentSession && currentSession ? currentSession.tables : [],
+            primaryTable:
+              attachToCurrentSession && currentSession ? currentSession.primaryTable : null,
+            selectedSheets:
+              attachToCurrentSession && currentSession ? currentSession.selectedSheets : undefined,
+            documents: mergedDocuments,
+          };
+
+          activeSessionRef.current = session;
+          registerSession(session);
+
+          const existingMsgs = attachToCurrentSession ? (messagesBySession[sessionId] ?? []) : [];
+          const existingTraces = attachToCurrentSession ? (tracesBySession[sessionId] ?? []) : [];
+          const existingDigest = attachToCurrentSession ? digestBySession[sessionId] : undefined;
+
+          await Promise.all([
+            savePersistedSession(
+              {
+                id: sessionId,
+                session,
+                messages: existingMsgs,
+                traces: existingTraces,
+                digest: existingDigest,
+                updatedAt: Date.now(),
+              },
+              workspaceScope,
+            ),
+            saveActiveSessionId(sessionId, workspaceScope),
+          ]);
+
+          setSessions((previous) => {
+            const nextSessions = attachToCurrentSession
+              ? previous.map((s) => (s.id === sessionId ? session : s))
+              : [session, ...previous];
+            saveWorkspaceCache(
+              {
+                sessions: nextSessions,
+                activeSessionId: sessionId,
+                messagesBySession: attachToCurrentSession
+                  ? messagesBySession
+                  : { ...messagesBySession, [sessionId]: [] },
+                digestBySession,
+              },
+              workspaceScope,
+            );
+            return nextSessions;
+          });
+          activeSessionRef.current = session;
+          setActiveSessionId(sessionId);
+          if (!attachToCurrentSession) {
+            setMessagesBySession((previous) => ({
+              ...previous,
+              [sessionId]: [],
+            }));
+            setTracesBySession((previous) => ({ ...previous, [sessionId]: [] }));
+          }
+          recordMetric("lastUploadMs", performance.now() - startedAt);
+          updateUploadProgress(queueId, {
+            phase: "done",
+            fileName: file.name,
+            message: replacedExisting
+              ? `Updated ${file.name} (${docMeta.pageCount}p · ${docMeta.chunkCount} chunks embedded).`
+              : `Embedded ${file.name} (${docMeta.pageCount}p · ${docMeta.chunkCount} chunks).`,
+          });
+          return;
+        }
+
+        // Branch 2: Tabular CSV / Excel -> DuckDB ingestion (with same-filename deduplication)
+        updateUploadProgress(queueId, {
+          phase: "ingesting",
+          fileName: file.name,
+          message: "Preparing your tables…",
+        });
+
+        const normalizedIncomingName = file.name.trim().toLowerCase();
+        const tablesToReplace =
+          attachToCurrentSession && currentSession
+            ? currentSession.tables.filter(
+                (t) =>
+                  !t.generated &&
+                  (t.sourceFile ?? currentSession.fileName).trim().toLowerCase() ===
+                    normalizedIncomingName,
+              )
+            : [];
+        const keptExistingTables =
+          attachToCurrentSession && currentSession
+            ? currentSession.tables.filter(
+                (t) => !tablesToReplace.some((rep) => rep.name === t.name),
+              )
+            : [];
+
+        if (tablesToReplace.length > 0 && dbHandleRef.current && hasDuckDBHandle()) {
+          for (const oldTable of tablesToReplace) {
+            try {
+              await dbHandleRef.current.connection.query(
+                `DROP TABLE IF EXISTS ${quoteIdent(targetSchemaName)}.${quoteIdent(oldTable.name)}`,
+              );
+            } catch {
+              // Ignore if table was already dropped
+            }
+          }
+        }
+
         const existingTableNames =
           attachToCurrentSession && currentSession
-            ? currentSession.tables.map((t) => t.name)
+            ? keptExistingTables.map((t) => t.name)
             : undefined;
         const { result } = await ingestWithWorkerRecovery({
           kind,
@@ -566,7 +733,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
         const mergedTables = attachToCurrentSession && currentSession
           ? [
-              ...currentSession.tables.filter(
+              ...keptExistingTables.filter(
                 (existing) => !taggedTables.some((added) => added.name === existing.name),
               ),
               ...taggedTables,
@@ -583,13 +750,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           fileType: kind,
           fileSize:
             attachToCurrentSession && currentSession
-              ? (currentSession.fileSize || 0) + file.size
+              ? tablesToReplace.length > 0
+                ? Math.max(file.size, currentSession.fileSize || 0)
+                : (currentSession.fileSize || 0) + file.size
               : file.size,
           uploadedAt: attachToCurrentSession && currentSession ? currentSession.uploadedAt : Date.now(),
           schemaName: targetSchemaName,
           tables: mergedTables,
           primaryTable: result.primaryTable ?? currentSession?.primaryTable ?? mergedTables[0]?.name ?? null,
           selectedSheets,
+          documents: attachToCurrentSession && currentSession ? (currentSession.documents ?? []) : [],
         };
         activeSessionRef.current = session;
 
@@ -609,6 +779,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
         await Promise.all([
           saveSessionFile(sessionId, file, workspaceScope),
+          saveSessionAttachedFile(sessionId, file, workspaceScope),
           savePersistedSession(
             {
               id: sessionId,
@@ -881,9 +1052,23 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const uploadFiles = useCallback(
     async (files: File[]) => {
       if (files.length === 0) return;
-      const entries = files.map((file) => ({
+
+      // Deduplicate within the incoming drop batch AND skip any file currently in-flight
+      const seenBatch = new Set<string>();
+      const uniqueFiles: Array<{ file: File; sig: string }> = [];
+      for (const file of files) {
+        const sig = `${file.name.trim().toLowerCase()}::${file.size}::${file.lastModified}`;
+        if (seenBatch.has(sig) || activeUploadKeysRef.current.has(sig)) continue;
+        seenBatch.add(sig);
+        activeUploadKeysRef.current.add(sig);
+        uniqueFiles.push({ file, sig });
+      }
+      if (uniqueFiles.length === 0) return;
+
+      const entries = uniqueFiles.map(({ file, sig }) => ({
         id: createId(),
         file,
+        sig,
       }));
       setUploadQueue((prev) => [
         ...prev.filter((item) => item.phase !== "error" && item.phase !== "done"),
@@ -894,10 +1079,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           message: "Loading…",
         })),
       ]);
-      // Process files sequentially so dropping multiple files (e.g. 10 CSV/Excel files at once)
-      // attaches every file cleanly into the same active session without table-list race conditions.
-      for (const { id, file } of entries) {
-        await processQueuedFile(file, id).catch(() => undefined);
+      // Process files sequentially so dropping multiple files (CSV, Excel, PDF, Word)
+      // attaches every file cleanly into the same active session without duplicates or race conditions.
+      for (const { id, file, sig } of entries) {
+        try {
+          await processQueuedFile(file, id).catch(() => undefined);
+        } finally {
+          activeUploadKeysRef.current.delete(sig);
+        }
       }
     },
     [processQueuedFile],
@@ -1004,6 +1193,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           fileName: file.name,
           message: "File is too large for in-browser analysis (limit: 80 MB).",
         });
+        return;
+      }
+
+      if (isDocumentKind(kind)) {
+        await startUpload(file, kind);
         return;
       }
 
@@ -1135,21 +1329,46 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setActiveSessionId(sessionId);
       void saveActiveSessionId(sessionId, workspaceScope).catch(() => undefined);
 
-      // Lazily hydrate older file sessions into DuckDB on selection so startup
+      // Lazily hydrate older tabular file sessions into DuckDB on selection so startup
       // stays instant even with thousands of stored sessions.
       const target = sessions.find((s) => s.id === sessionId);
-      if (target && target.fileType !== "chat" && !fileCacheRef.current.has(sessionId)) {
+      if (
+        target &&
+        target.fileType !== "chat" &&
+        target.tables.length > 0 &&
+        !fileCacheRef.current.has(sessionId)
+      ) {
         void (async () => {
-          const file = await loadSessionFile(sessionId, workspaceScope);
-          if (!file) return;
-          fileCacheRef.current.set(sessionId, file);
+          const attached = await loadSessionAttachedFiles(sessionId, workspaceScope);
+          const tabularFiles = attached.filter((f) => {
+            const lower = f.name.toLowerCase();
+            return lower.endsWith(".csv") || lower.endsWith(".xlsx");
+          });
+          if (tabularFiles.length === 0) {
+            const legacy = await loadSessionFile(sessionId, workspaceScope);
+            if (legacy) {
+              const lower = legacy.name.toLowerCase();
+              if (lower.endsWith(".csv") || lower.endsWith(".xlsx")) {
+                tabularFiles.push(legacy);
+              }
+            }
+          }
+          if (tabularFiles.length === 0) return;
+          fileCacheRef.current.set(sessionId, tabularFiles[0]);
           try {
-            await ingestWithWorkerRecovery({
-              kind: target.fileType,
-              file,
-              sessionId: target.id,
-              selectedSheets: target.selectedSheets,
-            });
+            const existingNames: string[] = [];
+            for (const file of tabularFiles) {
+              const kind: FileKind = file.name.toLowerCase().endsWith(".csv") ? "csv" : "xlsx";
+              const { result } = await ingestWithWorkerRecovery({
+                kind,
+                file,
+                sessionId: target.id,
+                schemaName: target.schemaName,
+                selectedSheets: target.selectedSheets,
+                existingTableNames: existingNames.length > 0 ? existingNames : undefined,
+              });
+              for (const t of result.tables) existingNames.push(t.name);
+            }
             await refreshDigest(target);
           } catch {
             // Keep transcript accessible even if file cannot be re-ingested.
@@ -1185,6 +1404,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
       unregisterSession(sessionId);
       fileCacheRef.current.delete(sessionId);
+      evictSessionDocumentCache(sessionId);
       await deletePersistedSession(sessionId, workspaceScope).catch(() => undefined);
 
       const nextMessages = { ...messagesBySession };
@@ -1343,6 +1563,91 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     ],
   );
 
+  const removeSessionDocument = useCallback(
+    async (sessionId: string, fileName: string) => {
+      const target = sessions.find((s) => s.id === sessionId);
+      if (!target) return;
+
+      const needle = fileName.trim().toLowerCase();
+      const existingDocs = target.documents ?? [];
+      const removedDoc = existingDocs.find(
+        (d) => d.key === needle || d.fileName.toLowerCase() === needle,
+      );
+      if (!removedDoc) return;
+
+      const remainingDocs = existingDocs.filter((d) => d.key !== removedDoc.key);
+      await removeStoredSessionDocument(sessionId, removedDoc.fileName, workspaceScope).catch(
+        () => undefined,
+      );
+
+      const hasUserTables = target.tables.some((t) => !t.generated);
+      const nextFileType: FileKind = hasUserTables
+        ? target.fileType
+        : remainingDocs.length > 0
+          ? remainingDocs[0].fileType
+          : "chat";
+
+      const updatedSession: Session = {
+        ...target,
+        documents: remainingDocs,
+        fileSize: Math.max(0, (target.fileSize || 0) - (removedDoc.fileSize || 0)),
+        fileType: nextFileType,
+      };
+
+      if (activeSessionRef.current?.id === sessionId) {
+        activeSessionRef.current = updatedSession;
+      }
+      unregisterSession(sessionId);
+      registerSession(updatedSession);
+
+      setSessions((previous) => {
+        const nextSessions = previous.map((s) =>
+          s.id === sessionId ? updatedSession : s,
+        );
+        saveWorkspaceCache(
+          {
+            sessions: nextSessions,
+            activeSessionId,
+            messagesBySession,
+            digestBySession,
+          },
+          workspaceScope,
+        );
+        return nextSessions;
+      });
+
+      await savePersistedSession(
+        {
+          id: sessionId,
+          session: updatedSession,
+          messages: messagesBySession[sessionId] ?? [],
+          traces: tracesBySession[sessionId] ?? [],
+          digest: digestBySession[sessionId],
+          updatedAt: Date.now(),
+        },
+        workspaceScope,
+      ).catch(() => undefined);
+    },
+    [
+      activeSessionId,
+      digestBySession,
+      messagesBySession,
+      sessions,
+      tracesBySession,
+      workspaceScope,
+    ],
+  );
+
+  const downloadSessionDocument = useCallback(
+    async (sessionId: string, fileName: string) => {
+      const stored = await loadSessionAttachedFile(sessionId, fileName, workspaceScope);
+      if (stored) {
+        downloadFile(stored);
+      }
+    },
+    [workspaceScope],
+  );
+
   const clearAllLocalData = useCallback(async () => {
     abortRef.current?.abort();
     abortRef.current = null;
@@ -1351,6 +1656,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setNotesVersion((v) => v + 1);
     clearSessionRegistry();
     fileCacheRef.current.clear();
+    clearAllDocumentCaches();
     setSessions([]);
     setActiveSessionId(null);
     setMessagesBySession({});
@@ -1510,6 +1816,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           model: currentModel,
           session,
           digest: digestBySession[sessionId] ?? null,
+          workspaceScope,
           history,
           userText: text,
           hiddenContext: options?.hiddenContext,
@@ -2212,6 +2519,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       selectSession,
       deleteSession,
       removeSessionTable,
+      removeSessionDocument,
+      downloadSessionDocument,
       clearAllLocalData,
       sendMessage,
       stopStreaming,
@@ -2260,6 +2569,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       confirmSheetSelection,
       deleteSession,
       removeSessionTable,
+      removeSessionDocument,
+      downloadSessionDocument,
       editFigure,
       exportTrace,
       exportTranscript,

@@ -31,6 +31,10 @@ import {
   truncateDetail,
 } from './trace'
 import {
+  readSessionDocument,
+  searchSessionDocuments,
+} from '../documents/documentStore'
+import {
   runSaveDatasetTool,
   type SaveDatasetReceipt,
   type SaveDatasetRequest,
@@ -40,6 +44,8 @@ import { runScrapeWebsiteTool, runSearchWebTool } from './webTools'
 export interface ToolContext {
   handle?: DuckDBHandle | null
   hasData?: boolean
+  hasDocuments?: boolean
+  workspaceScope?: string | null
   sessionId: string
   schemaName: string
   primaryTable?: string
@@ -437,6 +443,100 @@ async function runPythonTool(
   return compactPythonToolResult(result)
 }
 
+async function runSearchDocumentsTool(
+  args: Record<string, unknown>,
+  context: ToolContext,
+): Promise<ToolResultPayload> {
+  const query = readString(args, 'query')
+  if (!query) {
+    return { error: 'The "query" argument is required and must be a non-empty string.' }
+  }
+  const fileName = readString(args, 'fileName') ?? undefined
+  const rawTopK = typeof args.topK === 'number' && Number.isFinite(args.topK) ? args.topK : 8
+  const topK = Math.min(Math.max(Math.round(rawTopK), 1), 16)
+
+  const { hits, totalChunksSearched } = await searchSessionDocuments({
+    sessionId: context.sessionId,
+    query,
+    fileName,
+    topK,
+    scope: context.workspaceScope,
+  })
+
+  if (totalChunksSearched === 0) {
+    return {
+      error: fileName
+        ? `No embedded passages found for document "${fileName}".`
+        : 'No PDF or Word documents are attached to this session.',
+      hits: [],
+    }
+  }
+
+  return {
+    query,
+    totalChunksSearched,
+    returnedHits: hits.length,
+    hits: hits.map((h) => ({
+      fileName: h.fileName,
+      fileType: h.fileType,
+      page: h.page,
+      chunkIndex: h.chunkIndex,
+      ...(h.heading ? { heading: h.heading } : {}),
+      score: h.score,
+      text: h.text,
+    })),
+  }
+}
+
+async function runReadDocumentTool(
+  args: Record<string, unknown>,
+  context: ToolContext,
+): Promise<ToolResultPayload> {
+  const fileName = readString(args, 'fileName') ?? undefined
+  const startPage =
+    typeof args.startPage === 'number' && Number.isFinite(args.startPage)
+      ? Math.max(1, Math.round(args.startPage))
+      : undefined
+  const endPage =
+    typeof args.endPage === 'number' && Number.isFinite(args.endPage)
+      ? Math.max(1, Math.round(args.endPage))
+      : undefined
+  const startChunk =
+    typeof args.startChunk === 'number' && Number.isFinite(args.startChunk)
+      ? Math.max(0, Math.round(args.startChunk))
+      : undefined
+  const maxChunks =
+    typeof args.maxChunks === 'number' && Number.isFinite(args.maxChunks)
+      ? Math.min(Math.max(Math.round(args.maxChunks), 1), 20)
+      : 10
+
+  const result = await readSessionDocument({
+    sessionId: context.sessionId,
+    fileName,
+    startPage,
+    endPage,
+    startChunk,
+    maxChunks,
+    scope: context.workspaceScope,
+  })
+
+  if (!result.fileName || result.chunks.length === 0) {
+    return {
+      error: fileName
+        ? `No readable passages found in "${fileName}" for the requested range.`
+        : 'No PDF or Word documents are attached to this session.',
+    }
+  }
+
+  return {
+    fileName: result.fileName,
+    totalPages: result.totalPages,
+    totalChunks: result.totalChunks,
+    returnedChunks: result.chunks.length,
+    passages: result.chunks,
+  }
+}
+
 function buildErrorContext(context: ToolContext): { availableTables: string[] } {
   return {
     availableTables: listAvailableTargets(context),
@@ -478,12 +578,20 @@ export async function executeTool(
       result = await runScrapeWebsiteTool(args)
     } else if (toolName === 'save_dataset') {
       result = await runSaveDatasetTool(args, context.onSaveDataset)
+    } else if (toolName === 'search_documents') {
+      result = await runSearchDocumentsTool(args, context)
+    } else if (toolName === 'read_document') {
+      result = await runReadDocumentTool(args, context)
     } else {
       result = await runPythonTool(args, context, traceId)
     }
 
     const isExternalTool =
-      toolName === 'search_web' || toolName === 'scrape_website' || toolName === 'save_dataset'
+      toolName === 'search_web' ||
+      toolName === 'scrape_website' ||
+      toolName === 'save_dataset' ||
+      toolName === 'search_documents' ||
+      toolName === 'read_document'
     if (result.error && !result.availableTables && !isExternalTool) {
       result = { ...result, ...buildErrorContext(context) }
     }

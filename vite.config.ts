@@ -54,7 +54,7 @@ export default defineConfig({
         if (hostType === 'html') {
           return deps.filter(
             (dep) =>
-              !/duckdb|python|d3-|rough|mermaid|html2canvas|jspdf|docx|xlsx|AppShell|Analyse|Hero3DCanvas|elk|cytoscape|katex/i.test(
+              !/duckdb|python|d3-|rough|mermaid|html2canvas|jspdf|docx|xlsx|pdfjs|jszip|AppShell|Analyse|Hero3DCanvas|elk|cytoscape|katex/i.test(
                 dep,
               ),
           )

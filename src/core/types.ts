@@ -7,7 +7,28 @@
 
 export type ModelId = 'deepseek-v4-flash' | 'deepseek-v4-pro'
 
-export type FileKind = 'csv' | 'xlsx' | 'chat'
+export type DocumentFileKind = 'pdf' | 'docx' | 'doc'
+
+export type FileKind = 'csv' | 'xlsx' | DocumentFileKind | 'chat'
+
+export interface SessionDocument {
+  /** Normalized lowercase filename key (unique within a session). */
+  key: string
+  fileName: string
+  fileType: DocumentFileKind
+  fileSize: number
+  uploadedAt: number
+  pageCount: number
+  chunkCount: number
+  wordCount: number
+  charCount: number
+  /** Extracted section headings for fast prompt grounding. */
+  headings: string[]
+  /** Clean opening excerpt so the agent immediately understands the document. */
+  preview: string
+  /** Number of tables extracted from the document (e.g. DOCX tables). */
+  tableCount?: number
+}
 
 export type CellValue = string | number | boolean | null
 
@@ -64,6 +85,8 @@ export interface Session {
   primaryTable: string | null
   /** Sheets chosen by the user for a large workbook. */
   selectedSheets?: string[]
+  /** Attached PDF / Word documents embedded in IndexedDB for this session. */
+  documents?: SessionDocument[]
 }
 
 export interface SheetInfo {
@@ -232,6 +255,8 @@ export type ToolName =
   | 'search_web'
   | 'scrape_website'
   | 'save_dataset'
+  | 'search_documents'
+  | 'read_document'
 
 export interface InspectSchemaArgs {
   table?: string
@@ -268,6 +293,22 @@ export interface SaveDatasetArgs {
   columns: string[]
   rows: Array<Record<string, CellValue> | CellValue[]>
   sourceUrl?: string
+  purpose?: string
+}
+
+export interface SearchDocumentsArgs {
+  query: string
+  fileName?: string
+  topK?: number
+  purpose?: string
+}
+
+export interface ReadDocumentArgs {
+  fileName?: string
+  startPage?: number
+  endPage?: number
+  startChunk?: number
+  maxChunks?: number
   purpose?: string
 }
 

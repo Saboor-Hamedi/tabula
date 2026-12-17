@@ -1,10 +1,12 @@
 import { jsonSchema, tool, type ToolSet } from 'ai'
 import type {
   InspectSchemaArgs,
+  ReadDocumentArgs,
   RunPythonArgs,
   RunSqlArgs,
   SaveDatasetArgs,
   ScrapeWebsiteArgs,
+  SearchDocumentsArgs,
   SearchWebArgs,
 } from '../types'
 import { executeTool, type ToolContext } from './executeTool'
@@ -162,6 +164,66 @@ const saveDatasetInput = jsonSchema<SaveDatasetArgs>({
   additionalProperties: false,
 })
 
+const searchDocumentsInput = jsonSchema<SearchDocumentsArgs>({
+  type: 'object',
+  properties: {
+    query: {
+      type: 'string',
+      description:
+        'Natural-language question, keywords, clause, metric, or topic to search across the session PDF and Word documents embedded in IndexedDB.',
+    },
+    fileName: {
+      type: 'string',
+      description:
+        'Optional document file name (or partial name) to narrow search to one specific PDF/DOCX file.',
+    },
+    topK: {
+      type: 'number',
+      description: 'Number of top matching passages to return (1 to 16, default 8).',
+    },
+    purpose: {
+      type: 'string',
+      description:
+        'Short human-readable label for the UI thinking status (e.g. "Searching contract terms in PDF").',
+    },
+  },
+  required: ['query'],
+  additionalProperties: false,
+})
+
+const readDocumentInput = jsonSchema<ReadDocumentArgs>({
+  type: 'object',
+  properties: {
+    fileName: {
+      type: 'string',
+      description:
+        'Document file name to read. Omit to read the first attached PDF/Word document.',
+    },
+    startPage: {
+      type: 'number',
+      description: '1-based start page number to read.',
+    },
+    endPage: {
+      type: 'number',
+      description: '1-based end page number (inclusive) to read.',
+    },
+    startChunk: {
+      type: 'number',
+      description: '0-based start chunk index if paginating sequentially.',
+    },
+    maxChunks: {
+      type: 'number',
+      description: 'Maximum chunks to return in one call (1 to 20, default 10).',
+    },
+    purpose: {
+      type: 'string',
+      description:
+        'Short human-readable label for the UI thinking status (e.g. "Reading pages 1-5 of report").',
+    },
+  },
+  additionalProperties: false,
+})
+
 export function createAgentTools(context: ToolContext): ToolSet {
   const tools: ToolSet = {
     run_python: tool({
@@ -202,6 +264,21 @@ export function createAgentTools(context: ToolContext): ToolSet {
         'Execute one read-only DuckDB SQL query against the current session. Returns columns, rows (capped), the true row count, and timings. Use this for exploration and for the final analysis. Never guess column names.',
       inputSchema: runSqlInput,
       execute: async (args) => executeTool('run_sql', args, context),
+    })
+  }
+
+  if (context.hasDocuments) {
+    tools.search_documents = tool({
+      description:
+        'Hybrid semantic + keyword search over the PDF and Word (.docx/.doc) documents attached to this session (stored in IndexedDB). Returns top matching passages with exact page numbers and headings. Always cite page numbers when answering from documents.',
+      inputSchema: searchDocumentsInput,
+      execute: async (args) => executeTool('search_documents', args, context),
+    })
+    tools.read_document = tool({
+      description:
+        'Read sequential pages or sections of an attached PDF or Word document from IndexedDB. Use this for full document summaries, reviewing specific page ranges, or inspecting tables/clauses in full.',
+      inputSchema: readDocumentInput,
+      execute: async (args) => executeTool('read_document', args, context),
     })
   }
 

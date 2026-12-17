@@ -4,7 +4,11 @@ import { ingestCSV } from '../../core/duckdb/ingestCSV'
 import { ingestExcel } from '../../core/duckdb/ingestExcel'
 import { buildDatasetDigest } from '../../core/profiling/buildDigest'
 import { buildLocalSuggestions } from '../../core/agent/suggestions'
-import { loadPersistedWorkspace, loadSessionFile } from '../../core/storage/persistence'
+import {
+  loadPersistedWorkspace,
+  loadSessionAttachedFiles,
+  loadSessionFile,
+} from '../../core/storage/persistence'
 import { purgeLegacyUnscopedStorage } from '../../core/storage/scope'
 import { clearSessionRegistry, registerSession } from '../../core/storage/sessions'
 import type { ChatMessage, DatasetDigest, Session, ToolTraceEntry } from '../../core/types'
@@ -24,10 +28,12 @@ export function normalizeSession(session: Session): Session {
     }
   }
   const tables = Array.isArray(session.tables) ? session.tables : []
+  const documents = Array.isArray(session.documents) ? session.documents : []
   return {
     ...session,
     fileSize: typeof session.fileSize === 'number' ? session.fileSize : 0,
     tables,
+    documents,
     primaryTable: session.primaryTable ?? tables[0]?.name ?? null,
   }
 }
@@ -99,28 +105,56 @@ export async function bootstrapWorkspace(scope: string | null): Promise<Bootstra
     if (record.digest) digestBySession[session.id] = record.digest
     registerSession(session)
 
-    if (session.fileType === 'chat') continue
+    if (session.fileType === 'chat' || session.tables.length === 0) continue
 
     // Keep startup instant even with thousands of sessions: eagerly restore DuckDB
     // for the active session + top recent datasets; older ones load lazily on select.
     const isActive = session.id === persisted.activeSessionId
     if (!isActive && ingestedCount >= MAX_EAGER_INGEST) continue
 
-    const file = await loadSessionFile(session.id, scope)
-    if (!file) continue
+    const attachedFiles = await loadSessionAttachedFiles(session.id, scope)
+    const tabularFiles = attachedFiles.filter((f) => {
+      const lower = f.name.toLowerCase()
+      return lower.endsWith('.csv') || lower.endsWith('.xlsx')
+    })
+    const filesToIngest =
+      tabularFiles.length > 0
+        ? tabularFiles
+        : (() => [] as File[])()
+
+    if (filesToIngest.length === 0) {
+      const legacyFile = await loadSessionFile(session.id, scope)
+      if (legacyFile) {
+        const lower = legacyFile.name.toLowerCase()
+        if (lower.endsWith('.csv') || lower.endsWith('.xlsx')) {
+          filesToIngest.push(legacyFile)
+        }
+      }
+    }
+    if (filesToIngest.length === 0) continue
     ingestedCount += 1
 
     try {
-      if (session.fileType === 'csv') {
-        await ingestCSV({ handle, file, sessionId: session.id, schemaName: session.schemaName })
-      } else {
-        await ingestExcel({
-          handle,
-          file,
-          sessionId: session.id,
-          schemaName: session.schemaName,
-          selectedSheets: session.selectedSheets,
-        })
+      const existingNames: string[] = []
+      for (const file of filesToIngest) {
+        const lower = file.name.toLowerCase()
+        const res = lower.endsWith('.csv')
+          ? await ingestCSV({
+              handle,
+              file,
+              sessionId: session.id,
+              schemaName: session.schemaName,
+              existingTableNames: existingNames.length > 0 ? existingNames : undefined,
+            })
+          : await ingestExcel({
+              handle,
+              file,
+              sessionId: session.id,
+              schemaName: session.schemaName,
+              selectedSheets: session.selectedSheets,
+              existingTableNames: existingNames.length > 0 ? existingNames : undefined,
+            })
+        for (const t of res.tables) existingNames.push(t.name)
       }
 
       const digest = await buildDatasetDigest(handle.connection, session)

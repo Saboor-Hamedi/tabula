@@ -57,6 +57,8 @@ export interface SessionActions {
   selectSession: (sessionId: string) => void
   deleteSession: (sessionId: string) => Promise<void>
   removeSessionTable: (sessionId: string, tableName: string) => Promise<void>
+  removeSessionDocument: (sessionId: string, fileName: string) => Promise<void>
+  downloadSessionDocument: (sessionId: string, fileName: string) => Promise<void>
   clearAllLocalData: () => Promise<void>
   sendMessage: (text: string, options?: { hiddenContext?: string }) => Promise<void>
   stopStreaming: () => void

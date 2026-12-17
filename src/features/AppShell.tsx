@@ -72,7 +72,8 @@ export function AppShell() {
     spreadsheetSource,
   } = useSessionState()
   const activeUserTables = (activeSession?.tables ?? []).filter((t) => !t.generated)
-  const activeFileCount = activeUserTables.length
+  const activeDocuments = activeSession?.documents ?? []
+  const activeFileCount = activeUserTables.length + activeDocuments.length
   const activeRowCount = activeUserTables.reduce((sum, t) => sum + (t.rowCount || 0), 0)
   const activeDatasetName = activeSession?.fileName ?? null
   const {
@@ -269,10 +270,10 @@ export function AppShell() {
             <p className="chat-drop-title">
               {activeDatasetName
                 ? `Drop to attach into "${activeDatasetName}"`
-                : 'Drop your CSV or Excel file anywhere'}
+                : 'Drop your CSV, Excel, PDF, or Word file anywhere'}
             </p>
             <p className="chat-drop-sub">
-              Supports .csv and .xlsx · Analyzed 100% locally in your browser
+              Supports .csv, .xlsx, .pdf, .docx, and .doc · Embedded 100% locally in your browser
             </p>
           </div>
         </div>

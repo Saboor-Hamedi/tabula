@@ -30,7 +30,7 @@ function hasDraggedFiles(event: DragEvent<HTMLDivElement>): boolean {
 
 export function Panel() {
   const { messages, isStreaming, streamingSessionId, activeSession, traces } = useSessionState()
-  const { uploadFiles, attachSessionFile } = useSessionActions()
+  const { attachSessionFile } = useSessionActions()
   const scrollRef = useRef<HTMLDivElement>(null)
   const stickRef = useRef(true)
   const dragDepthRef = useRef(0)
@@ -51,6 +51,8 @@ export function Panel() {
         ? running.args.purpose.trim()
         : null
     if (running.toolName === 'inspect_schema') return 'Inspecting table columns…'
+    if (running.toolName === 'search_documents') return purpose ? `${purpose}…` : 'Searching embedded documents…'
+    if (running.toolName === 'read_document') return purpose ? `${purpose}…` : 'Reading document pages…'
     if (running.toolName === 'search_web') return purpose ? `${purpose}…` : 'Searching live web & trends…'
     if (running.toolName === 'scrape_website') return purpose ? `${purpose}…` : 'Scraping website data…'
     if (running.toolName === 'save_dataset') return purpose ? `${purpose}…` : 'Saving dataset to Excel…'
@@ -132,21 +134,24 @@ export function Panel() {
   }
 
   const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault()
-    dragDepthRef.current = 0
-    setDragging(false)
     const draggedSessionId = event.dataTransfer.getData('application/x-tabula-session-id')
-    if (draggedSessionId) {
-      void attachSessionFile(draggedSessionId)
+    if (!draggedSessionId) {
+      // Let OS file drops bubble up to AppShell's single global drop handler
+      // so dropped files are never ingested twice.
+      dragDepthRef.current = 0
+      setDragging(false)
       return
     }
-    const files = Array.from(event.dataTransfer.files)
-    if (files.length > 0) void uploadFiles(files)
+    event.preventDefault()
+    event.stopPropagation()
+    dragDepthRef.current = 0
+    setDragging(false)
+    void attachSessionFile(draggedSessionId)
   }
 
   const dropHeadline = activeSession
     ? `Drop to attach into "${activeSession.fileName}"`
-    : 'Drop your CSV or Excel file here'
+    : 'Drop your CSV, Excel, PDF, or Word file here'
 
   return (
     <div
@@ -164,7 +169,7 @@ export function Panel() {
             </div>
             <p className="chat-drop-title">{dropHeadline}</p>
             <p className="chat-drop-sub">
-              Supports .csv and .xlsx · Analyzed 100% locally in your browser
+              Supports .csv, .xlsx, .pdf, .docx, and .doc · Stored & embedded 100% locally
             </p>
           </div>
         </div>

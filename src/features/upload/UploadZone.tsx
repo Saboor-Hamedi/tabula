@@ -78,10 +78,10 @@ export function UploadZone() {
           <div className="workspace-welcome-mark">
             <DatabaseIcon size={20} />
           </div>
-          <h1 className="workspace-welcome-title">Drop a spreadsheet to begin</h1>
+          <h1 className="workspace-welcome-title">Drop a file to begin</h1>
           <p className="workspace-welcome-subtitle">
-            Open any Excel or CSV file and ask questions in plain English. Get instant charts,
-            clean tables, and executive summaries — without uploading your file.
+            Open any Excel, CSV, PDF, or Word document and ask questions in plain English. Get instant charts,
+            clean tables, cited answers, and executive summaries — 100% locally in your browser.
           </p>
         </div>
 
@@ -140,10 +140,10 @@ export function UploadZone() {
             </div>
             <div className="source-drop-main">
               <span className="source-drop-title">
-                {busy ? 'Opening your spreadsheet…' : 'Drop your spreadsheet here, or browse'}
+                {busy ? 'Opening & indexing your file…' : 'Drop your files here, or browse'}
               </span>
               <span className="source-drop-sub">
-                Works with Excel (.xlsx), CSV, and TSV — even millions of rows
+                Works with Excel (.xlsx), CSV, PDF, and Word (.docx, .doc) — embedded locally
               </span>
             </div>
             <div className="source-drop-formats">

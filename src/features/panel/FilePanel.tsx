@@ -7,11 +7,14 @@ import {
   ActivityIcon,
   BarChartIcon,
   CheckIcon,
+  DownloadIcon,
   ExternalIcon,
+  FileIcon,
   GlobeIcon,
   SheetIcon,
   SparklesIcon,
   TableIcon,
+  TrashIcon,
   UploadIcon,
   ZapIcon,
 } from '../common/Icons'
@@ -47,12 +50,22 @@ export function friendlyColumnType(rawType: string): string {
 
 export function FilePanel() {
   const { activeSession, digest, isStreaming } = useSessionState()
-  const { openSpreadsheet, sendMessage, uploadFiles } = useSessionActions()
+  const {
+    openSpreadsheet,
+    sendMessage,
+    uploadFiles,
+    removeSessionDocument,
+    downloadSessionDocument,
+  } = useSessionActions()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const userTables = useMemo(
     () => (activeSession?.tables ?? []).filter((t) => !t.generated),
     [activeSession?.tables],
+  )
+  const documents = useMemo(
+    () => activeSession?.documents ?? [],
+    [activeSession?.documents],
   )
   const userTableNames = useMemo(
     () => new Set(userTables.map((t) => t.name)),
@@ -129,7 +142,7 @@ export function FilePanel() {
     )
   }
 
-  if (!activeSession || userTables.length === 0) {
+  if (!activeSession || (userTables.length === 0 && documents.length === 0)) {
     return (
       <>
         <input
@@ -146,8 +159,8 @@ export function FilePanel() {
         />
         <EmptyPlaceholder
           icon={<TableIcon size={17} />}
-          title="No spreadsheet attached"
-          description="Drop a CSV or Excel file to inspect its sheets and columns."
+          title="No files attached"
+          description="Drop a CSV, Excel, PDF, or Word document to inspect and analyze."
           action={
             <button
               type="button"
@@ -155,7 +168,7 @@ export function FilePanel() {
               onClick={() => fileInputRef.current?.click()}
             >
               <UploadIcon size={13} />
-              <span>Attach CSV or Excel</span>
+              <span>Attach File</span>
             </button>
           }
         />
@@ -163,48 +176,111 @@ export function FilePanel() {
     )
   }
 
+  const totalFilesCount = userTables.length + documents.length
   const fileBadge =
-    userTables.length > 1
-      ? `${userTables.length} FILES`
+    totalFilesCount > 1
+      ? `${totalFilesCount} FILES`
       : activeSession.fileType === 'xlsx'
         ? 'EXCEL'
-        : 'CSV'
+        : activeSession.fileType === 'pdf'
+          ? 'PDF'
+          : activeSession.fileType === 'docx' || activeSession.fileType === 'doc'
+            ? 'WORD'
+            : 'CSV'
 
   return (
     <div className="file-panel">
-      <button
-        type="button"
-        className="file-card"
-        onClick={() => openSessionWorkbook()}
-        title="Open full Excel-style spreadsheet view (sort, filter, head/tail, stats)"
-      >
-        <span className="file-card-icon" aria-hidden>
-          <SheetIcon size={17} />
-        </span>
-        <span className="file-card-body">
-          <span className="file-card-name">{activeSession.fileName}</span>
-          <span className="file-card-meta">
-            <span>{fileBadge}</span>
-            <span>·</span>
-            <span>{formatCount(totalRows)} rows</span>
+      {userTables.length > 0 ? (
+        <button
+          type="button"
+          className="file-card"
+          onClick={() => openSessionWorkbook()}
+          title="Open full Excel-style spreadsheet view (sort, filter, head/tail, stats)"
+        >
+          <span className="file-card-icon" aria-hidden>
+            <SheetIcon size={17} />
           </span>
-          <span className="file-card-hint">
-            <ExternalIcon size={12} />
-            <span>Open Excel view</span>
+          <span className="file-card-body">
+            <span className="file-card-name">{activeSession.fileName}</span>
+            <span className="file-card-meta">
+              <span>{fileBadge}</span>
+              <span>·</span>
+              <span>{formatCount(totalRows)} rows</span>
+            </span>
+            <span className="file-card-hint">
+              <ExternalIcon size={12} />
+              <span>Open Excel view</span>
+            </span>
           </span>
-        </span>
-      </button>
+        </button>
+      ) : null}
 
-      <div className="file-facts">
-        <div className="file-fact">
-          <span className="file-fact-label">Files / Sheets</span>
-          <span className="file-fact-value">{userTables.length}</span>
+      {documents.length > 0 ? (
+        <div className="file-tables" aria-label="Attached PDF and Word documents">
+          {documents.map((doc) => (
+            <section key={doc.key} className="file-table">
+              <header className="file-table-head">
+                <FileIcon size={14} />
+                <span className="file-table-name" title={doc.fileName}>
+                  {doc.fileName}
+                </span>
+                <span className="file-table-rows">
+                  {doc.fileType.toUpperCase()} · {doc.pageCount}p
+                </span>
+                <button
+                  type="button"
+                  className="tool-btn"
+                  onClick={() => void downloadSessionDocument(activeSession.id, doc.fileName)}
+                  title={`Download ${doc.fileName}`}
+                >
+                  <DownloadIcon size={11} />
+                </button>
+                <button
+                  type="button"
+                  className="tool-btn"
+                  onClick={() => void removeSessionDocument(activeSession.id, doc.fileName)}
+                  title={`Remove ${doc.fileName}`}
+                  aria-label={`Remove ${doc.fileName}`}
+                >
+                  <TrashIcon size={11} />
+                </button>
+              </header>
+              <div className="file-panel-note" style={{ marginTop: 6 }}>
+                {formatCount(doc.wordCount)} words · {doc.chunkCount} IndexedDB chunks
+                {doc.tableCount ? ` · ${doc.tableCount} tables` : ''}
+              </div>
+              <div className="file-health-actions" style={{ marginTop: 8 }}>
+                <button
+                  type="button"
+                  className="file-health-clean-btn is-primary-report"
+                  disabled={isStreaming}
+                  onClick={() =>
+                    void sendMessage(
+                      `Read and summarize "${doc.fileName}" thoroughly: provide an executive summary, key findings, important figures/tables, and cite exact page numbers.`,
+                    )
+                  }
+                >
+                  <SparklesIcon size={12} />
+                  <span>Summarize Document</span>
+                </button>
+              </div>
+            </section>
+          ))}
         </div>
-        <div className="file-fact">
-          <span className="file-fact-label">Total Rows</span>
-          <span className="file-fact-value">{formatCount(totalRows)}</span>
-        </div>
-      </div>
+      ) : null}
+
+      {userTables.length > 0 ? (
+        <>
+          <div className="file-facts">
+            <div className="file-fact">
+              <span className="file-fact-label">Files / Sheets</span>
+              <span className="file-fact-value">{totalFilesCount}</span>
+            </div>
+            <div className="file-fact">
+              <span className="file-fact-label">Total Rows</span>
+              <span className="file-fact-value">{formatCount(totalRows)}</span>
+            </div>
+          </div>
 
       {digest && healthMetrics.totalCols > 0 ? (
         <div className="file-health-card">
@@ -340,6 +416,8 @@ export function FilePanel() {
           </div>
         ) : null}
       </div>
+        </>
+      ) : null}
     </div>
   )
 }

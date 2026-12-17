@@ -1,8 +1,9 @@
-import { memo, useCallback, useRef, useState } from 'react'
-import type { ChatMessage, ToolTraceEntry } from '../../../core/types'
+import { memo, useCallback, useContext, useRef, useState } from 'react'
+import type { ChatMessage, Session, ToolTraceEntry } from '../../../core/types'
+import { saveFullChatReportPdf } from '../../../core/export/exportFormats'
 import { openPricingModal } from '../../../core/supabase/usage'
 import { formatCompact, formatTime } from '../../../core/utils/format'
-import { ArrowRightIcon, CheckIcon, CopyIcon, ExternalIcon, GlobeIcon, ShareIcon } from '../../common/Icons'
+import { ArrowRightIcon, CheckIcon, CopyIcon, DownloadIcon, ExternalIcon, GlobeIcon, ShareIcon } from '../../common/Icons'
 import { DropdownMenu, type DropdownMenuItem } from '../../common/DropdownMenu'
 import { GlobalActionsDropdown } from '../../common/GlobalActionsDropdown'
 import { FigureLightbox } from '../../common/FigureLightbox'
@@ -14,6 +15,7 @@ import {
   formatExecutiveBrief,
 } from '../../../core/share/sharedReports'
 import { useSessionActions } from '../../SessionProvider'
+import { SessionStateContext } from '../../session/sessionContext'
 import { copyRichAnswer } from '../lib/copyAnswer'
 import { Renderer } from './Renderer'
 import { Suggestions } from './Suggestions'
@@ -102,6 +104,8 @@ function formatTraceStepLabel(trace: ToolTraceEntry): string {
     return title ? `Preparing "${title}" spreadsheet…` : 'Preparing spreadsheet table…'
   }
   if (trace.toolName === 'inspect_schema') return 'Reading your spreadsheet columns…'
+  if (trace.toolName === 'search_documents') return 'Searching embedded PDF & Word documents…'
+  if (trace.toolName === 'read_document') return 'Reading document pages…'
   if (trace.toolName === 'run_python') return 'Analyzing your data & building charts…'
   return 'Calculating metrics & insights…'
 }
@@ -117,10 +121,13 @@ export const Bubble = memo(function Bubble({
   datasetName = null,
 }: MessageBubbleProps) {
   const { editFigure, sendMessage, saveToNotes } = useSessionActions()
+  const sessionState = useContext(SessionStateContext)
   const isAdmin = useIsAdmin()
   const [composing, setComposing] = useState(false)
   const [linkCopied, setLinkCopied] = useState(false)
   const [briefCopied, setBriefCopied] = useState(false)
+  const [savingReport, setSavingReport] = useState(false)
+  const [reportSaved, setReportSaved] = useState(false)
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const cachedShareRef = useRef<{ content: string; title: string; url: string } | null>(null)
@@ -137,6 +144,40 @@ export const Bubble = memo(function Bubble({
   const handleSaveToNotes = () => {
     saveToNotes(content)
   }
+
+  const handleSaveFullReport = useCallback(async () => {
+    if (savingReport) return
+    setSavingReport(true)
+    try {
+      const targetSession: Session = sessionState?.activeSession ?? {
+        id: 'report',
+        fileName: datasetName || 'Tabula_Conversation',
+        fileType: 'chat',
+        fileSize: 0,
+        uploadedAt: Date.now(),
+        schemaName: 'main',
+        tables: [],
+        primaryTable: null,
+      }
+      const allMessages =
+        Array.isArray(sessionState?.messages) && sessionState.messages.length > 0
+          ? sessionState.messages
+          : [message]
+      const { saved } = await saveFullChatReportPdf(
+        targetSession,
+        allMessages,
+        sessionState?.pythonResult ?? null,
+      )
+      if (saved) {
+        setReportSaved(true)
+        window.setTimeout(() => setReportSaved(false), 2200)
+      }
+    } catch (err) {
+      console.warn('Save report PDF failed:', err)
+    } finally {
+      setSavingReport(false)
+    }
+  }, [datasetName, message, savingReport, sessionState])
 
   const ensureShareLink = useCallback(async () => {
     const title = deriveReportTitle(content, datasetName)
@@ -452,6 +493,19 @@ export const Bubble = memo(function Bubble({
             <time className="message-time">{formatTime(message.createdAt)}</time>
           </div>
           <div className="message-tools-right">
+            <button
+              type="button"
+              className="message-share-btn"
+              onClick={() => void handleSaveFullReport()}
+              disabled={savingReport}
+              title="Save the entire conversation (all tables, charts & images) as a clean PDF"
+              aria-label="Save report as PDF"
+            >
+              {reportSaved ? <CheckIcon size={13} /> : <DownloadIcon size={13} />}
+              <span>
+                {savingReport ? 'Saving…' : reportSaved ? 'Saved PDF' : 'Save Report'}
+              </span>
+            </button>
             {content.trim().length > 0 ? (
               isMobileDevice && canNativeShare ? (
                 <button

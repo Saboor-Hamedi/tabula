@@ -194,7 +194,9 @@ export function Composer({ centered = false }: { centered?: boolean } = {}) {
 
   const isUploadingFile = upload.phase === 'reading' || upload.phase === 'ingesting'
   const hasAttachedFile = Boolean(
-    activeSession && (activeSession.tables ?? []).some((t) => !t.generated),
+    activeSession &&
+      ((activeSession.tables ?? []).some((t) => !t.generated) ||
+        (activeSession.documents?.length ?? 0) > 0),
   )
 
   return (
@@ -206,7 +208,7 @@ export function Composer({ centered = false }: { centered?: boolean } = {}) {
               {getPersonalGreeting(isSignedIn, displayName)}
             </h1>
             <p className="composer-gemini-sub">
-              Drop a CSV or Excel workbook, or ask about live market trends.
+              Drop a CSV, Excel, PDF, or Word file, or ask about live market trends.
             </p>
           </div>
         ) : null}
@@ -286,8 +288,8 @@ export function Composer({ centered = false }: { centered?: boolean } = {}) {
               : blockedReason === 'trial-expired'
                 ? 'Trial ended — upgrade to Lumina Tabula Pro to ask questions…'
                 : !hasAttachedFile
-                  ? 'Ask a question, paste a website URL to scrape, or drop a CSV / Excel file…'
-                  : 'Ask about your data, compare with live market trends, or drop another file…'
+                  ? 'Ask a question, paste a website URL to scrape, or drop a CSV, Excel, PDF, or Word file…'
+                  : 'Ask about your data or documents, compare with live market trends, or drop another file…'
           }
         />
 

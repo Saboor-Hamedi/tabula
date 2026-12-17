@@ -21,6 +21,7 @@ export interface AgentTurnInput {
   session: Session
   /** Live dataset digest, injected into the system prompt each turn. */
   digest: DatasetDigest | null
+  workspaceScope?: string | null
   allSessions?: Session[]
   digestBySession?: Record<string, DatasetDigest>
   history: ChatMessage[]
@@ -200,6 +201,7 @@ export async function runAgentTurn({
   model,
   session,
   digest,
+  workspaceScope,
   history,
   userText,
   hiddenContext,
@@ -222,11 +224,15 @@ export async function runAgentTurn({
 
   const hasAvailableTables =
     Array.isArray(session?.tables) && session.tables.length > 0
+  const hasDocuments =
+    Array.isArray(session?.documents) && session.documents.length > 0
   const canRunDataTools = hasAvailableTables && hasDuckDBHandle()
 
   const tools = createAgentTools({
     handle: canRunDataTools ? getDuckDBHandle() : null,
     hasData: canRunDataTools,
+    hasDocuments,
+    workspaceScope: workspaceScope ?? null,
     sessionId: session.id,
     schemaName: session.schemaName,
     primaryTable: session.primaryTable ?? undefined,
@@ -249,6 +255,7 @@ export async function runAgentTurn({
       fileName: session.fileName,
       activeSessionId: session.id,
       tables: session.tables,
+      documents: session.documents,
       digest,
     }),
     messages: toModelMessages(history, userText, hiddenContext),

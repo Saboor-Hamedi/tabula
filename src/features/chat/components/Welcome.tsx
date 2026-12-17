@@ -37,6 +37,43 @@ export const Welcome = memo(function Welcome() {
   const summary = useMemo(() => {
     if (!activeSession) return null
 
+    const docs = activeSession.documents ?? []
+    const userTables = (activeSession.tables ?? []).filter((t) => !t.generated)
+    if (userTables.length === 0 && docs.length > 0) {
+      const totalPages = docs.reduce((sum, d) => sum + (d.pageCount || 0), 0)
+      const totalWords = docs.reduce((sum, d) => sum + (d.wordCount || 0), 0)
+      const totalChunks = docs.reduce((sum, d) => sum + (d.chunkCount || 0), 0)
+      const docNames = docs.map((d) => `**${d.fileName}**`).join(', ')
+      const paragraph = `Embedded ${docNames} locally in IndexedDB (**${formatCount(totalPages)}** page${totalPages === 1 ? '' : 's'}, **${formatCount(totalWords)}** words across **${formatCount(totalChunks)}** searchable chunks). Ask any question and get page-cited answers.`
+      const starters: StarterItem[] = [
+        {
+          icon: FileIcon,
+          title: 'Executive Summary',
+          desc: 'Summarize the key findings, structure, and conclusions with page citations',
+          prompt: `Read and summarize ${docs.length === 1 ? `"${docs[0].fileName}"` : 'the attached documents'} thoroughly with an executive summary, key takeaways, and page citations.`,
+        },
+        {
+          icon: TableIcon,
+          title: 'Extract Tables & Numbers',
+          desc: 'Pull every key metric, date, and structured table into clean Markdown tables',
+          prompt: 'Extract all key numbers, metrics, dates, and structured tables from the attached document(s) into clean comparison tables with page citations.',
+        },
+        {
+          icon: SearchIcon,
+          title: 'Risks, Gaps & Action Items',
+          desc: 'Identify obligations, risks, anomalies, and recommended next steps',
+          prompt: 'Identify the main risks, obligations, gaps, and actionable recommendations mentioned in the attached document(s), citing exact page numbers.',
+        },
+        {
+          icon: ActivityIcon,
+          title: 'Detailed Section Breakdown',
+          desc: 'Walk through every major heading and section in detail',
+          prompt: 'Give a structured section-by-section breakdown of the attached document(s), highlighting the most important points in each section with page numbers.',
+        },
+      ]
+      return { paragraph, starters }
+    }
+
     const totalRows = activeSession.tables?.reduce((sum, t) => sum + (t.rowCount || 0), 0) ?? 0
     const primaryTable = activeSession.primaryTable || activeSession.tables?.[0]?.name || 'dataset'
     const digestTable = digest?.tables?.find((t) => t.name === primaryTable) || digest?.tables?.[0]
@@ -139,7 +176,7 @@ export const Welcome = memo(function Welcome() {
       <article className="message message-assistant message-welcome-plain">
         <div className="markdown">
           <p>
-            Welcome to <strong>Lumina Tabula</strong>. You can chat right now to explore how the workspace works, or drop any <strong>CSV</strong> or <strong>Excel (.xlsx)</strong> file into the left <strong>Sources</strong> panel (or anywhere on this chat) to analyze your data in plain English.
+            Welcome to <strong>Lumina Tabula</strong>. You can chat right now to explore how the workspace works, or drop any <strong>CSV</strong>, <strong>Excel (.xlsx)</strong>, <strong>PDF</strong>, or <strong>Word (.docx/.doc)</strong> file into the left <strong>Sources</strong> panel (or anywhere on this chat) to analyze your data and documents in plain English.
           </p>
         </div>
 
