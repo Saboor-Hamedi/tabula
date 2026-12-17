@@ -1,4 +1,5 @@
 import type { ChatMessage } from '../types'
+import type { SlideLayoutType } from './slideLayouts'
 
 export type StudioDepth = 'concise' | 'standard' | 'deep'
 export type StudioTone = 'executive' | 'academic' | 'simple' | 'technical'
@@ -427,6 +428,7 @@ export interface SlideItem {
   bodyMarkdown: string
   speakerNotes: string
   imageSrc?: string
+  layout?: SlideLayoutType
 }
 
 /**

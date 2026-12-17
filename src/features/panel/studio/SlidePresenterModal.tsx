@@ -8,7 +8,30 @@ import {
 import { parseMessageContent } from '../../../core/parsing/parseMessage'
 import { applyDeckOps, editSlideWithAgent } from '../../../core/studio/editSlideWithAgent'
 import {
-  deleteStudioDeck,
+  analyzeSlideLayout,
+  type ResolvedLayoutKind,
+  type ResolvedSlideLayout,
+  type SlideLayoutType,
+} from '../../../core/studio/slideLayouts'
+
+const LAYOUT_BADGE_LABELS: Record<ResolvedLayoutKind, string> = {
+  cover: 'Cover',
+  'section-divider': 'Section',
+  'kpi-grid': 'KPI',
+  'big-stat': 'Stat',
+  'cards-grid': 'Cards',
+  timeline: 'Timeline',
+  comparison: 'Compare',
+  quote: 'Quote',
+  'split-visual': 'Visual',
+  'split-visual-left': 'Visual',
+  table: 'Table',
+  standard: 'Editorial',
+}
+
+const layoutCache = new WeakMap<SlideItem, { key: string; layout: ResolvedSlideLayout }>()
+import { sanitizeSlideItem, validateSlideImageFile } from '../../../core/studio/slideSecurity'
+import {
   loadStudioDeck,
   saveOpenPresentation,
   saveStudioDeck,
@@ -26,18 +49,11 @@ import {
   DownloadIcon,
   FileIcon,
   PlusIcon,
-  RefreshIcon,
   TrashIcon,
 } from '../../common/Icons'
-import { ContentBlocks } from '../../render/ContentBlocks'
 import { useSessionState } from '../../SessionProvider'
-
-const THEME_OPTIONS: Array<{ id: PresentationTheme; label: string }> = [
-  { id: 'studio', label: 'App' },
-  { id: 'paper', label: 'Paper' },
-  { id: 'warm', label: 'Warm' },
-  { id: 'ink', label: 'Ink' },
-]
+import { SlideLayoutCanvas } from './SlideLayoutCanvas'
+import { SlideTemplateDrawer, type TemplateApplyScope } from './SlideTemplateDrawer'
 
 export interface SlidePresenterModalProps {
   sessionId?: string
@@ -73,6 +89,9 @@ export function SlidePresenterModal({
   const [deckSlides, setDeckSlides] = useState<SlideItem[]>(initialSlides)
   const [index, setIndex] = useState(() => initialUiState?.slideIndex ?? 0)
   const [editMode, setEditMode] = useState(() => Boolean(initialUiState?.editMode))
+  const [sourceEditMode, setSourceEditMode] = useState(false)
+  const [showDesignDrawer, setShowDesignDrawer] = useState(false)
+  const [templateScope, setTemplateScope] = useState<TemplateApplyScope>('all')
   const [gridView, setGridView] = useState(false)
   const [showNotes, setShowNotes] = useState(() => Boolean(initialUiState?.showNotes))
   const [showRail, setShowRail] = useState(() => initialUiState?.showRail ?? true)
@@ -81,7 +100,6 @@ export function SlidePresenterModal({
   const [elapsedSec, setElapsedSec] = useState(0)
   const [savingPptx, setSavingPptx] = useState(false)
   const [savedPptx, setSavedPptx] = useState(false)
-  const [isDirty, setIsDirty] = useState(false)
   const [dragFromIdx, setDragFromIdx] = useState<number | null>(null)
   const [dropTarget, setDropTarget] = useState<{ idx: number; pos: 'above' | 'below' } | null>(null)
   const [agentPrompt, setAgentPrompt] = useState('')
@@ -113,7 +131,7 @@ export function SlidePresenterModal({
     const ro = new ResizeObserver(updateScale)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [gridView, showNotes, showRail, isFullscreen])
+  }, [editMode, gridView, showDesignDrawer, showNotes, showRail, isFullscreen])
 
   // Subtle rehearsal clock while presenting
   useEffect(() => {
@@ -143,8 +161,7 @@ export function SlidePresenterModal({
     let cancelled = false
     void loadStudioDeck(deckId).then((saved) => {
       if (cancelled || !saved || saved.length === 0) return
-      setDeckSlides(saved)
-      setIsDirty(true)
+      setDeckSlides(saved.map(sanitizeSlideItem))
     })
     return () => {
       cancelled = true
@@ -188,7 +205,6 @@ export function SlidePresenterModal({
         persistSlidesAsync(next, immediate)
         return next
       })
-      setIsDirty(true)
     },
     [persistSlidesAsync],
   )
@@ -296,21 +312,16 @@ export function SlidePresenterModal({
     setIndex((i) => Math.max(0, Math.min(i, deckSlides.length - 2)))
   }
 
-  const handleResetDeck = () => {
-    if (saveTimerRef.current !== null) {
-      window.clearTimeout(saveTimerRef.current)
-      saveTimerRef.current = null
-    }
-    void deleteStudioDeck(deckId)
-    setDeckSlides(initialSlides)
-    setIndex(0)
-    setIsDirty(false)
-  }
-
   const handleAttachImage = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
+    const check = validateSlideImageFile(file)
+    if (!check.ok) {
+      setAgentError(check.error || 'Unsupported image file.')
+      return
+    }
+    setAgentError(null)
     const reader = new FileReader()
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -320,10 +331,46 @@ export function SlidePresenterModal({
     reader.readAsDataURL(file)
   }
 
+  const handleTryTemplate = useCallback(
+    (nextLayout: SlideLayoutType) => {
+      if (!current) return
+      const resolved = nextLayout === 'auto' ? undefined : nextLayout
+      if (templateScope === 'all') {
+        // Apply this single template cleanly across ALL slides without touching any text/data/images
+        commitSlides((prev) => prev.map((s) => ({ ...s, layout: resolved })), true)
+      } else {
+        // Apply only to the currently selected slide
+        updateCurrentSlide({ layout: resolved }, true)
+      }
+    },
+    [commitSlides, current, templateScope, updateCurrentSlide],
+  )
+
   const blocks = useMemo(
     () => (current ? parseMessageContent(current.bodyMarkdown) : []),
     [current],
   )
+
+  const resolvedLayouts = useMemo<ResolvedSlideLayout[]>(() => {
+    const out: ResolvedSlideLayout[] = []
+    const total = deckSlides.length
+    for (let i = 0; i < total; i++) {
+      const slide = deckSlides[i]
+      const prevKind = i > 0 ? out[i - 1].kind : null
+      const cacheKey = `${i}:${total}:${prevKind ?? ''}`
+      const hit = layoutCache.get(slide)
+      if (hit && hit.key === cacheKey) {
+        out.push(hit.layout)
+      } else {
+        const computed = analyzeSlideLayout(slide, i, total, prevKind)
+        layoutCache.set(slide, { key: cacheKey, layout: computed })
+        out.push(computed)
+      }
+    }
+    return out
+  }, [deckSlides])
+
+  const currentLayout = resolvedLayouts[safeIndex] ?? null
 
   const toggleFullscreen = useCallback(() => {
     const el = rootRef.current
@@ -359,6 +406,8 @@ export function SlidePresenterModal({
         deckTitle,
         slides: deckSlides,
         activeIndex: targetIdx,
+        activeTheme: theme,
+        resolvedLayoutKinds: resolvedLayouts.map((l) => l.kind),
         messages,
         model,
       })
@@ -367,6 +416,9 @@ export function SlidePresenterModal({
       setUndoSnapshot({ slides: prevSlidesSnapshot, index: targetIdx })
       commitSlides(() => applied.slides, true)
       setIndex(applied.nextIndex)
+      if (applied.theme) {
+        setTheme(applied.theme)
+      }
 
       setAgentStatus(result.summary || 'Updated presentation')
       window.setTimeout(() => setAgentStatus(null), 2600)
@@ -478,6 +530,8 @@ export function SlidePresenterModal({
         setIndex(deckSlides.length - 1)
       } else if (e.key.toLowerCase() === 'n') {
         setShowNotes((s) => !s)
+      } else if (e.key.toLowerCase() === 't') {
+        setShowDesignDrawer((d) => !d)
       } else if (e.key.toLowerCase() === 'g') {
         setShowRail((r) => !r)
       } else if (e.key.toLowerCase() === 'o') {
@@ -505,16 +559,8 @@ export function SlidePresenterModal({
   if (!current) return null
 
   const progressPct = Math.round(((safeIndex + 1) / deckSlides.length) * 100)
-  const isCoverSlide =
-    !editMode &&
-    safeIndex === 0 &&
-    deckSlides.length > 1 &&
-    !current.imageSrc &&
-    current.bodyMarkdown.length < 340 &&
-    !blocks.some((b) => b.type === 'table' || b.type === 'mermaid' || b.type === 'chart')
-
-  const hasVisualImage = Boolean(current.imageSrc)
-  const hasProseOrBlocks = blocks.length > 0
+  const isCoverSlide = currentLayout?.kind === 'cover'
+  const isSectionDivider = currentLayout?.kind === 'section-divider'
 
   return createPortal(
     <div
@@ -527,7 +573,7 @@ export function SlidePresenterModal({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept="image/png,image/jpeg,image/webp,image/gif"
         style={{ display: 'none' }}
         onChange={handleAttachImage}
       />
@@ -570,12 +616,30 @@ export function SlidePresenterModal({
         </div>
 
         <div className="studio-presenter-top-actions">
+          <button
+            type="button"
+            className={`studio-presenter-pill ${showDesignDrawer ? 'is-active' : ''}`}
+            onClick={() => setShowDesignDrawer((d) => !d)}
+            title="Templates & Themes (T)"
+          >
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="3" y="3" width="8" height="8" rx="1.5" />
+              <rect x="13" y="3" width="8" height="5" rx="1.5" />
+              <rect x="13" y="10" width="8" height="11" rx="1.5" />
+              <rect x="3" y="13" width="8" height="8" rx="1.5" />
+            </svg>
+            <span>Templates</span>
+          </button>
+
           {/* Edit / Present Mode Switch */}
           <div className="studio-presenter-theme-group" role="group" aria-label="Presentation mode">
             <button
               type="button"
               className={`studio-presenter-theme-btn ${!editMode ? 'is-active' : ''}`}
-              onClick={() => setEditMode(false)}
+              onClick={() => {
+                setEditMode(false)
+                setSourceEditMode(false)
+              }}
               title="View presentation (E)"
             >
               Present
@@ -590,19 +654,6 @@ export function SlidePresenterModal({
             </button>
           </div>
 
-          <div className="studio-presenter-theme-group" role="group" aria-label="Slide theme">
-            {THEME_OPTIONS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                className={`studio-presenter-theme-btn ${theme === t.id ? 'is-active' : ''}`}
-                onClick={() => setTheme(t.id)}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-
           <button
             type="button"
             className={`studio-presenter-pill ${showNotes ? 'is-active' : ''}`}
@@ -612,18 +663,6 @@ export function SlidePresenterModal({
             <FileIcon size={12} />
             <span>Notes</span>
           </button>
-
-          {isDirty ? (
-            <button
-              type="button"
-              className="studio-presenter-hud-btn"
-              onClick={handleResetDeck}
-              title="Reset slides to original"
-              aria-label="Reset slides to original"
-            >
-              <RefreshIcon size={13} />
-            </button>
-          ) : null}
 
           <button
             type="button"
@@ -680,6 +719,7 @@ export function SlidePresenterModal({
             <div className="studio-presenter-rail-list">
               {deckSlides.map((s, idx) => {
                 const isDragging = dragFromIdx === idx
+                const slideKind = resolvedLayouts[idx]?.kind ?? 'standard'
                 const dropClass =
                   dropTarget?.idx === idx
                     ? dropTarget.pos === 'above'
@@ -694,7 +734,7 @@ export function SlidePresenterModal({
                     onDragOver={(e) => handleThumbDragOver(e, idx)}
                     onDrop={(e) => handleThumbDrop(e, idx)}
                     onDragEnd={handleThumbDragEnd}
-                    className={`studio-presenter-thumb-wrap ${
+                    className={`studio-presenter-thumb-wrap is-theme-${theme} ${
                       idx === safeIndex ? 'is-active' : ''
                     } ${isDragging ? 'is-dragging' : ''} ${dropClass}`}
                   >
@@ -708,6 +748,9 @@ export function SlidePresenterModal({
                     >
                       <span className="studio-presenter-thumb-top">
                         <span className="studio-presenter-thumb-num">{padNum(idx + 1)}</span>
+                        <span className="studio-presenter-thumb-kind">
+                          {LAYOUT_BADGE_LABELS[slideKind]}
+                        </span>
                         <span
                           className="studio-presenter-thumb-grip"
                           title="Drag to reorder"
@@ -813,167 +856,166 @@ export function SlidePresenterModal({
               </div>
             </div>
           ) : (
-            <div ref={stageRef} className="studio-presenter-stage">
-              {deckSlides.length > 1 && !editMode ? (
-                <button
-                  type="button"
-                  className="studio-presenter-edge-nav is-prev"
-                  disabled={safeIndex <= 0}
-                  onClick={() => setIndex((i) => Math.max(0, i - 1))}
-                  title="Previous slide (←)"
-                  aria-label="Previous slide"
-                >
-                  <ArrowLeftIcon size={16} />
-                </button>
-              ) : null}
+            <div className="studio-presenter-stage-col">
+              <div ref={stageRef} className="studio-presenter-stage">
+                {deckSlides.length > 1 && !editMode ? (
+                  <button
+                    type="button"
+                    className="studio-presenter-edge-nav is-prev"
+                    disabled={safeIndex <= 0}
+                    onClick={() => setIndex((i) => Math.max(0, i - 1))}
+                    title="Previous slide (←)"
+                    aria-label="Previous slide"
+                  >
+                    <ArrowLeftIcon size={16} />
+                  </button>
+                ) : null}
 
-              <div
-                className="studio-presenter-canvas-shell"
-                style={{
-                  width: `${Math.round(1280 * stageScale)}px`,
-                  height: `${Math.round(720 * stageScale)}px`,
-                }}
-              >
-                <article
-                  key={`${safeIndex}-${editMode ? 'edit' : 'view'}`}
-                  className={`studio-presenter-canvas is-theme-${theme} ${isCoverSlide ? 'is-cover' : ''} ${editMode ? 'is-editing' : ''}`}
+                <div
+                  className="studio-presenter-canvas-shell"
                   style={{
-                    transform: `scale(${stageScale})`,
+                    width: `${Math.round(1280 * stageScale)}px`,
+                    height: `${Math.round(720 * stageScale)}px`,
                   }}
                 >
-              <div className="studio-presenter-canvas-inner">
-                <div className="studio-presenter-canvas-head">
-                  <div className="studio-presenter-head-row">
-                    <span className="studio-presenter-slide-kicker">
-                      {isCoverSlide ? deckTitle : `Slide ${padNum(safeIndex + 1)}`}
-                    </span>
-                    {editMode ? (
-                      <div className="studio-presenter-edit-tools">
-                        <button
-                          type="button"
-                          className="studio-presenter-mini-btn"
-                          onClick={() => fileInputRef.current?.click()}
-                        >
-                          {current.imageSrc ? 'Replace Image' : '+ Add Image'}
-                        </button>
-                        {current.imageSrc ? (
-                          <button
-                            type="button"
-                            className="studio-presenter-mini-btn is-danger"
-                            onClick={() => updateCurrentSlide({ imageSrc: undefined }, true)}
-                          >
-                            Remove Image
-                          </button>
-                        ) : null}
-                      </div>
-                    ) : null}
-                  </div>
-
-                  {editMode ? (
-                    <input
-                      type="text"
-                      className="studio-presenter-title-input"
-                      value={current.title}
-                      onChange={(e) => updateCurrentSlide({ title: e.target.value })}
-                      placeholder="Slide title…"
-                      aria-label="Slide title"
-                    />
-                  ) : (
-                    <h1
-                      className="studio-presenter-slide-title"
-                      onDoubleClick={() => setEditMode(true)}
-                      title="Double-click to edit slide"
-                    >
-                      {current.title}
-                    </h1>
-                  )}
-                </div>
-
-                {!isCoverSlide ? <div className="studio-presenter-rule" aria-hidden="true" /> : null}
-
-                {editMode ? (
-                  <div
-                    className={`studio-presenter-edit-body ${current.imageSrc ? 'is-two-col' : ''}`}
+                  <article
+                    key={`${safeIndex}-${sourceEditMode ? 'src' : 'canvas'}`}
+                    className={`studio-presenter-canvas is-theme-${theme} is-layout-${currentLayout?.kind ?? 'standard'} ${isCoverSlide ? 'is-cover' : ''} ${isSectionDivider ? 'is-section-divider' : ''} ${editMode ? 'is-editing' : ''}`}
+                    style={{
+                      transform: `scale(${stageScale})`,
+                    }}
                   >
-                    <textarea
-                      className="studio-presenter-body-textarea"
-                      value={current.bodyMarkdown}
-                      onChange={(e) => updateCurrentSlide({ bodyMarkdown: e.target.value })}
-                      placeholder="Write bullets (- Point one), paragraphs, or Markdown tables…"
-                      aria-label="Slide content"
-                    />
-                    {current.imageSrc ? (
-                      <div className="studio-presenter-slide-media">
-                        <button
-                          type="button"
-                          className="studio-presenter-slide-img-btn"
-                          onClick={() => setZoomedImg(current.imageSrc ?? null)}
-                          title="Click to zoom image"
-                        >
-                          <img
-                            src={current.imageSrc}
-                            alt={current.title}
-                            className="studio-presenter-slide-img"
-                          />
-                        </button>
-                      </div>
+                    {/* Subtle architectural canvas watermarks (z-index 0, consistent across every slide) */}
+                    {isSectionDivider ? (
+                      <span className="slide-canvas-watermark" aria-hidden="true">
+                        {padNum(safeIndex + 1)}
+                      </span>
+                    ) : isCoverSlide ? (
+                      <>
+                        <div className="slide-cover-grid-accent" aria-hidden="true" />
+                        <span className="slide-canvas-watermark is-subtle" aria-hidden="true">
+                          {padNum(safeIndex + 1)}
+                        </span>
+                      </>
+                    ) : currentLayout?.kind === 'quote' ? (
+                      <span className="slide-canvas-watermark is-quote-glyph" aria-hidden="true">
+                        “
+                      </span>
                     ) : null}
-                  </div>
-                ) : (
-                  <div className="studio-presenter-slide-body-viewport">
-                    <div
-                      className={`studio-presenter-slide-body ${
-                        hasVisualImage && hasProseOrBlocks ? 'is-two-col' : ''
-                      }`}
-                    >
-                      {hasProseOrBlocks ? (
-                        <div className="studio-presenter-slide-content">
-                          <ContentBlocks blocks={blocks} streaming={false} />
+
+                    <div className="studio-presenter-canvas-inner">
+                      <div className="studio-presenter-canvas-head">
+                        <div className="studio-presenter-head-row">
+                          <span className="studio-presenter-slide-kicker">
+                            {isCoverSlide
+                              ? deckTitle
+                              : isSectionDivider
+                                ? `Section ${padNum(safeIndex + 1)}`
+                                : `Slide ${padNum(safeIndex + 1)}`}
+                          </span>
                         </div>
-                      ) : null}
-                      {current.imageSrc ? (
-                        <div className="studio-presenter-slide-media">
-                          <button
-                            type="button"
-                            className="studio-presenter-slide-img-btn"
-                            onClick={() => setZoomedImg(current.imageSrc ?? null)}
-                            title="Click to zoom image"
+
+                        {editMode ? (
+                          <input
+                            type="text"
+                            className="studio-presenter-slide-title is-editable-title"
+                            value={current.title}
+                            onChange={(e) => updateCurrentSlide({ title: e.target.value })}
+                            placeholder="Slide title…"
+                            aria-label="Slide title"
+                          />
+                        ) : (
+                          <h1
+                            className="studio-presenter-slide-title"
+                            onDoubleClick={() => setEditMode(true)}
+                            title="Double-click to edit slide"
                           >
-                            <img
-                              src={current.imageSrc}
-                              alt={current.title}
-                              className="studio-presenter-slide-img"
-                            />
-                          </button>
+                            {current.title}
+                          </h1>
+                        )}
+                      </div>
+
+                      {!isCoverSlide && !isSectionDivider ? (
+                        <div className="studio-presenter-rule" aria-hidden="true">
+                          <span className="studio-presenter-rule-accent" />
                         </div>
                       ) : null}
+
+                      {editMode && sourceEditMode ? (
+                        <div
+                          className={`studio-presenter-edit-body ${current.imageSrc ? 'is-two-col' : ''}`}
+                        >
+                          <textarea
+                            className="studio-presenter-body-textarea"
+                            value={current.bodyMarkdown}
+                            onChange={(e) => updateCurrentSlide({ bodyMarkdown: e.target.value })}
+                            placeholder="Write bullets (- Point one), paragraphs, tables, or diagrams…"
+                            aria-label="Slide source"
+                          />
+                          {current.imageSrc ? (
+                            <div className="studio-presenter-slide-media is-photo-frame">
+                              <button
+                                type="button"
+                                className="studio-presenter-slide-img-btn"
+                                onClick={() => setZoomedImg(current.imageSrc ?? null)}
+                                title="Click to zoom image"
+                              >
+                                <img
+                                  src={current.imageSrc}
+                                  alt={current.title}
+                                  className="studio-presenter-slide-img"
+                                />
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <div className="studio-presenter-slide-body-viewport">
+                          {currentLayout ? (
+                            <SlideLayoutCanvas
+                              layout={currentLayout}
+                              blocks={blocks}
+                              imageSrc={current.imageSrc}
+                              title={current.title}
+                              editMode={editMode}
+                              onChangeMarkdown={(nextMd) =>
+                                updateCurrentSlide({ bodyMarkdown: nextMd })
+                              }
+                              onZoomImage={(src) => setZoomedImg(src)}
+                              onReplaceImage={() => fileInputRef.current?.click()}
+                              onRemoveImage={() =>
+                                updateCurrentSlide({ imageSrc: undefined }, true)
+                              }
+                              onOpenSource={() => setSourceEditMode(true)}
+                            />
+                          ) : null}
+                        </div>
+                      )}
+
+                      <footer className="studio-presenter-canvas-foot">
+                        <span className="studio-presenter-canvas-foot-title">{deckTitle}</span>
+                        <span className="studio-presenter-canvas-folio">
+                          {padNum(safeIndex + 1)} / {padNum(deckSlides.length)}
+                        </span>
+                      </footer>
                     </div>
-                  </div>
-                )}
-
-                  <footer className="studio-presenter-canvas-foot">
-                    <span>{deckTitle}</span>
-                    <span className="studio-presenter-canvas-folio">
-                      {padNum(safeIndex + 1)} / {padNum(deckSlides.length)}
-                    </span>
-                  </footer>
+                  </article>
                 </div>
-              </article>
-              </div>
 
-            {deckSlides.length > 1 && !editMode ? (
-              <button
-                type="button"
-                className="studio-presenter-edge-nav is-next"
-                disabled={safeIndex >= deckSlides.length - 1}
-                onClick={() => setIndex((i) => Math.min(deckSlides.length - 1, i + 1))}
-                title="Next slide (→ or Space)"
-                aria-label="Next slide"
-              >
-                <ArrowRightIcon size={16} />
-              </button>
-            ) : null}
-          </div>
+                {deckSlides.length > 1 && !editMode ? (
+                  <button
+                    type="button"
+                    className="studio-presenter-edge-nav is-next"
+                    disabled={safeIndex >= deckSlides.length - 1}
+                    onClick={() => setIndex((i) => Math.min(deckSlides.length - 1, i + 1))}
+                    title="Next slide (→ or Space)"
+                    aria-label="Next slide"
+                  >
+                    <ArrowRightIcon size={16} />
+                  </button>
+                ) : null}
+              </div>
+            </div>
           )}
 
           {/* Presentation Copilot Bar (exact width matched to 1280×720 scaled slide) */}
@@ -1048,6 +1090,24 @@ export function SlidePresenterModal({
             </div>
           ) : null}
         </div>
+
+        {showDesignDrawer ? (
+          <SlideTemplateDrawer
+            activeLayout={current.layout ?? 'auto'}
+            activeTheme={theme}
+            templateScope={templateScope}
+            hasImage={Boolean(current.imageSrc)}
+            editMode={editMode}
+            sourceEditMode={sourceEditMode}
+            onChangeScope={setTemplateScope}
+            onSelectLayout={handleTryTemplate}
+            onSelectTheme={setTheme}
+            onAttachImage={() => fileInputRef.current?.click()}
+            onRemoveImage={() => updateCurrentSlide({ imageSrc: undefined }, true)}
+            onToggleSourceEdit={() => setSourceEditMode((s) => !s)}
+            onClose={() => setShowDesignDrawer(false)}
+          />
+        ) : null}
       </div>
 
       {/* Bottom Progress & Navigation */}

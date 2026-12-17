@@ -1,5 +1,6 @@
 import { parseMessageContent } from '../parsing/parseMessage'
 import { stripInlineMarkdown } from '../parsing/inlineMarkdown'
+import { analyzeSlideLayout, type ResolvedSlideLayout } from '../studio/slideLayouts'
 import { stripPageCitationsForSlides, type SlideItem } from '../studio/studioUtils'
 import { svgToPngBlob } from '../utils/image'
 
@@ -24,17 +25,17 @@ interface PptxPalette {
 const PALETTES: Record<PresentationTheme, PptxPalette> = {
   studio: {
     bg: 'FFFFFF',
-    surface: 'F7F7F9',
-    cardBg: 'F8F9FB',
-    title: '141416',
-    body: '3A3A42',
-    muted: '71717A',
-    border: 'E4E4E7',
-    accent: '18181B',
-    accentSoft: 'F4F4F5',
-    tableHeaderBg: '18181B',
+    surface: 'F7F8FA',
+    cardBg: 'F8FAFC',
+    title: '0F172A',
+    body: '334155',
+    muted: '64748B',
+    border: 'E2E8F0',
+    accent: '2563EB',
+    accentSoft: 'EFF6FF',
+    tableHeaderBg: '0F172A',
     tableHeaderText: 'FFFFFF',
-    tableAltBg: 'F8F8FA',
+    tableAltBg: 'F8FAFC',
     isDark: false,
   },
   paper: {
@@ -45,41 +46,41 @@ const PALETTES: Record<PresentationTheme, PptxPalette> = {
     body: '334155',
     muted: '64748B',
     border: 'E2E8F0',
-    accent: '1E293B',
-    accentSoft: 'F1F5F9',
+    accent: '1D4ED8',
+    accentSoft: 'EFF6FF',
     tableHeaderBg: '0F172A',
     tableHeaderText: 'FFFFFF',
     tableAltBg: 'F8FAFC',
     isDark: false,
   },
   warm: {
-    bg: 'FAF8F4',
-    surface: 'F2EEE6',
-    cardBg: 'F4EFE6',
+    bg: 'FAF7F2',
+    surface: 'F3EDE3',
+    cardBg: 'F4EEE4',
     title: '1C1917',
     body: '44403C',
     muted: '78716C',
-    border: 'E5DFD5',
+    border: 'E5DDD2',
     accent: '9A3412',
     accentSoft: 'F5EBE0',
     tableHeaderBg: '292524',
-    tableHeaderText: 'FAF8F4',
-    tableAltBg: 'F4F0E8',
+    tableHeaderText: 'FAF7F2',
+    tableAltBg: 'F4EFE6',
     isDark: false,
   },
   ink: {
-    bg: '141518',
-    surface: '1C1E23',
-    cardBg: '1C1F26',
-    title: 'F4F4F5',
-    body: 'D4D4D8',
-    muted: '9CA3AF',
-    border: '2C2F36',
-    accent: 'E4E4E7',
-    accentSoft: '23262E',
-    tableHeaderBg: '272A30',
-    tableHeaderText: 'F4F4F5',
-    tableAltBg: '1A1C21',
+    bg: '111318',
+    surface: '191D26',
+    cardBg: '191D26',
+    title: 'F4F4F6',
+    body: 'CBD5E1',
+    muted: '94A3B8',
+    border: '262B36',
+    accent: '60A5FA',
+    accentSoft: '1E293B',
+    tableHeaderBg: '1E2430',
+    tableHeaderText: 'F4F4F6',
+    tableAltBg: '161922',
     isDark: true,
   },
 }
@@ -411,6 +412,7 @@ interface ExpandedSlide {
   imageSrc?: string
   imageSize?: { width: number; height: number } | null
   speakerNotes?: string
+  layout?: ResolvedSlideLayout
 }
 
 function padNum(n: number): string {
@@ -528,8 +530,12 @@ export async function exportSlidesAsPptx(
   const expanded: ExpandedSlide[] = []
   const MAX_BODY_H = 4.45
 
+  let prevLayoutKind: ResolvedSlideLayout['kind'] | null = null
+
   for (let idx = 0; idx < slides.length; idx++) {
     const item = slides[idx]
+    const resolvedLayout = analyzeSlideLayout(item, idx, slides.length, prevLayoutKind)
+    prevLayoutKind = resolvedLayout.kind
     const cleanTitle = stripPageCitationsForSlides(item.title)
     const cleanBody = stripPageCitationsForSlides(item.bodyMarkdown || '')
     const blocks = parseMessageContent(cleanBody)
@@ -653,8 +659,25 @@ export async function exportSlidesAsPptx(
       continue
     }
 
-    // Case B: Prose + optional diagram/chart image
-    if (lines.length > 0) {
+    // Case B: Prose + optional diagram/chart image (or smart structured layout)
+    if (
+      !visualImage &&
+      (resolvedLayout.kind === 'kpi-grid' ||
+        resolvedLayout.kind === 'big-stat' ||
+        resolvedLayout.kind === 'timeline' ||
+        resolvedLayout.kind === 'comparison' ||
+        resolvedLayout.kind === 'quote' ||
+        resolvedLayout.kind === 'section-divider' ||
+        resolvedLayout.kind === 'cards-grid')
+    ) {
+      expanded.push({
+        title: cleanTitle,
+        isCover: false,
+        lines,
+        layout: resolvedLayout,
+        speakerNotes: item.speakerNotes,
+      })
+    } else if (lines.length > 0) {
       const boxW = visualImage ? 5.3 : 11.73
       const fontSize = visualImage ? 13 : 14
       const prosePages = paginateProseLines(lines, boxW, fontSize, MAX_BODY_H)
@@ -663,6 +686,7 @@ export async function exportSlidesAsPptx(
           title: pIdx === 0 ? cleanTitle : `${cleanTitle} (cont.)`,
           isCover: false,
           lines: chunk,
+          layout: pIdx === 0 ? resolvedLayout : undefined,
           imageSrc: pIdx === 0 ? visualImage : undefined,
           imageSize: pIdx === 0 ? visualSize : undefined,
           speakerNotes: pIdx === 0 ? item.speakerNotes : undefined,
@@ -673,6 +697,7 @@ export async function exportSlidesAsPptx(
         title: cleanTitle,
         isCover: false,
         lines: [],
+        layout: resolvedLayout,
         imageSrc: visualImage,
         imageSize: visualSize,
         speakerNotes: item.speakerNotes,
@@ -682,6 +707,7 @@ export async function exportSlidesAsPptx(
         title: cleanTitle,
         isCover: false,
         lines: [],
+        layout: resolvedLayout,
         speakerNotes: item.speakerNotes,
       })
     }
@@ -692,9 +718,21 @@ export async function exportSlidesAsPptx(
 
   expanded.forEach((item, idx) => {
     const slide = pptx.addSlide()
-    slide.background = { color: palette.bg }
+    slide.background = {
+      color: item.layout?.kind === 'section-divider' ? palette.accentSoft : palette.bg,
+    }
 
-    if (item.isCover) {
+    // Subtle top editorial accent strip (matches web 1280×720 canvas)
+    slide.addShape(pptx.ShapeType.rect, {
+      x: 0,
+      y: 0,
+      w: 13.333,
+      h: 0.055,
+      fill: { color: palette.accent },
+      line: { color: palette.accent, width: 0 },
+    })
+
+    if (item.isCover || item.layout?.kind === 'section-divider') {
       // Crisp editorial cover slide
       slide.addShape(pptx.ShapeType.rect, {
         x: 0.85,
@@ -767,7 +805,7 @@ export async function exportSlidesAsPptx(
         align: 'right',
       })
     } else {
-      // Top kicker + title + hairline divider
+      // Top kicker + title + two-tone hairline divider
       slide.addText(`SLIDE ${padNum(idx + 1)}`, {
         x: 0.8,
         y: 0.38,
@@ -776,7 +814,7 @@ export async function exportSlidesAsPptx(
         fontFace: FONT,
         fontSize: 9,
         bold: true,
-        color: palette.muted,
+        color: palette.accent,
         charSpacing: 2.5,
       })
 
@@ -801,11 +839,304 @@ export async function exportSlidesAsPptx(
         h: 0,
         line: { color: palette.border, width: 0.75 },
       })
+      slide.addShape(pptx.ShapeType.rect, {
+        x: 0.8,
+        y: 1.445,
+        w: 0.68,
+        h: 0.032,
+        fill: { color: palette.accent },
+        line: { color: palette.accent, width: 0 },
+      })
 
       const hasRightVisual = Boolean(item.table || item.imageSrc)
       const hasBoth = item.lines.length > 0 && hasRightVisual
+      const smart = item.layout
+      const isVisualLeft = smart?.kind === 'split-visual-left' && Boolean(item.imageSrc) && hasBoth
 
-      if (item.lines.length > 0) {
+      // Smart Layout 1: KPI Metric Grid (single native shape per KPI card — no stacked layers)
+      if (!hasRightVisual && smart?.kind === 'kpi-grid' && smart.kpis.length >= 2) {
+        const count = smart.kpis.length
+        const gap = 0.28
+        const cardW = (11.73 - gap * (count - 1)) / count
+        const startY = smart.introText ? 2.15 : 1.85
+        const cardH = smart.introText ? 4.2 : 4.5
+
+        if (smart.introText) {
+          slide.addText(smart.introText, {
+            x: 0.8,
+            y: 1.58,
+            w: 11.73,
+            h: 0.45,
+            fontFace: FONT,
+            fontSize: 13,
+            color: palette.muted,
+            wrap: true,
+          })
+        }
+
+        smart.kpis.forEach((kpi, kIdx) => {
+          const cx = 0.8 + kIdx * (cardW + gap)
+          slide.addText(
+            [
+              {
+                text: kpi.value,
+                options: { fontSize: 32, bold: true, color: palette.title, breakLine: true, paraSpaceAfter: 8 },
+              },
+              {
+                text: kpi.label,
+                options: { fontSize: 13.5, bold: true, color: palette.accent, breakLine: true, paraSpaceAfter: 8 },
+              },
+              ...(kpi.detail
+                ? [{ text: kpi.detail, options: { fontSize: 11.5, color: palette.body, breakLine: false } }]
+                : []),
+            ],
+            {
+              shape: pptx.ShapeType.roundRect,
+              rectRadius: 0.08,
+              x: cx,
+              y: startY,
+              w: cardW,
+              h: cardH,
+              fill: { color: palette.cardBg },
+              line: { color: palette.border, width: 0.75 },
+              fontFace: FONT,
+              valign: 'top',
+              margin: [18, 16, 16, 16],
+              wrap: true,
+            },
+          )
+        })
+      } else if (!hasRightVisual && smart?.kind === 'big-stat' && smart.bigStat) {
+        // Smart Layout 1B: Hero Big Stat + Supporting Bullets
+        const st = smart.bigStat
+        slide.addText(
+          [
+            {
+              text: 'KEY METRIC',
+              options: { fontSize: 9.5, bold: true, color: palette.accent, breakLine: true, paraSpaceAfter: 10 },
+            },
+            {
+              text: st.value,
+              options: { fontSize: 44, bold: true, color: palette.title, breakLine: true, paraSpaceAfter: 10 },
+            },
+            {
+              text: st.label,
+              options: { fontSize: 15, bold: true, color: palette.body, breakLine: false },
+            },
+          ],
+          {
+            shape: pptx.ShapeType.roundRect,
+            rectRadius: 0.1,
+            x: 0.8,
+            y: 1.85,
+            w: 4.5,
+            h: 4.45,
+            fill: { color: palette.accentSoft },
+            line: { color: palette.border, width: 0.75 },
+            fontFace: FONT,
+            valign: 'middle',
+            margin: [22, 22, 22, 22],
+            wrap: true,
+          },
+        )
+
+        if (st.bullets.length > 0) {
+          slide.addText(
+            st.bullets.map((pt) => ({
+              text: pt,
+              options: {
+                fontSize: 14,
+                color: palette.body,
+                bullet: true,
+                breakLine: true,
+                paraSpaceAfter: 12,
+              },
+            })),
+            {
+              x: 5.65,
+              y: 1.95,
+              w: 6.88,
+              h: 4.35,
+              fontFace: FONT,
+              valign: 'middle',
+              lineSpacingMultiple: 1.28,
+              wrap: true,
+            },
+          )
+        }
+      } else if (!hasRightVisual && smart?.kind === 'quote' && smart.quote) {
+        // Smart Layout 1C: Editorial Pull Quote
+        const q = smart.quote
+        slide.addText(
+          [
+            {
+              text: `“${q.quote}”`,
+              options: { fontSize: 22, bold: false, color: palette.title, breakLine: true, paraSpaceAfter: 16 },
+            },
+            ...(q.attribution
+              ? [
+                  {
+                    text: `— ${q.attribution.toUpperCase()}`,
+                    options: { fontSize: 11.5, bold: true, color: palette.accent, breakLine: false },
+                  },
+                ]
+              : []),
+          ],
+          {
+            shape: pptx.ShapeType.roundRect,
+            rectRadius: 0.08,
+            x: 1.1,
+            y: 1.95,
+            w: 11.13,
+            h: 4.1,
+            fill: { color: palette.accentSoft },
+            line: { color: palette.accent, width: 1.2 },
+            fontFace: FONT,
+            valign: 'middle',
+            margin: [28, 34, 28, 34],
+            wrap: true,
+          },
+        )
+      } else if (!hasRightVisual && smart?.kind === 'timeline' && smart.steps.length >= 3) {
+        // Smart Layout 2: Horizontal Milestone Timeline
+        const count = smart.steps.length
+        const gap = 0.22
+        const colW = (11.73 - gap * (count - 1)) / count
+        const trackY = 2.38
+
+        slide.addShape(pptx.ShapeType.line, {
+          x: 0.8 + colW / 2,
+          y: trackY,
+          w: 11.73 - colW,
+          h: 0,
+          line: { color: palette.border, width: 1.5 },
+        })
+
+        smart.steps.forEach((st, sIdx) => {
+          const cx = 0.8 + sIdx * (colW + gap)
+          slide.addText(st.step, {
+            shape: pptx.ShapeType.ellipse,
+            x: cx + colW / 2 - 0.28,
+            y: trackY - 0.28,
+            w: 0.56,
+            h: 0.56,
+            fill: { color: palette.accent },
+            line: { color: palette.accent, width: 0 },
+            fontFace: FONT,
+            fontSize: 12,
+            bold: true,
+            color: palette.isDark ? '141518' : 'FFFFFF',
+            align: 'center',
+            valign: 'middle',
+          })
+
+          slide.addText(
+            [
+              {
+                text: st.title,
+                options: { fontSize: 13, bold: true, color: palette.title, breakLine: true, paraSpaceAfter: 6 },
+              },
+              {
+                text: st.detail,
+                options: { fontSize: 11.5, color: palette.body, breakLine: false },
+              },
+            ],
+            {
+              shape: pptx.ShapeType.roundRect,
+              rectRadius: 0.08,
+              x: cx,
+              y: 2.9,
+              w: colW,
+              h: 3.5,
+              fill: { color: palette.cardBg },
+              line: { color: palette.border, width: 0.75 },
+              fontFace: FONT,
+              valign: 'top',
+              margin: [14, 12, 12, 12],
+              wrap: true,
+            },
+          )
+        })
+      } else if (!hasRightVisual && smart?.kind === 'comparison' && smart.comparison) {
+        // Smart Layout 3: Side-by-Side Comparison Panels
+        const colW = 5.68
+        const gap = 0.37
+        smart.comparison.forEach((col, cIdx) => {
+          const cx = 0.8 + cIdx * (colW + gap)
+          slide.addText(
+            [
+              {
+                text: `${cIdx === 0 ? '01' : '02'}  ${col.heading}`,
+                options: { fontSize: 15, bold: true, color: palette.title, breakLine: true, paraSpaceAfter: 12 },
+              },
+              ...col.items.map((pt) => ({
+                text: pt,
+                options: { fontSize: 12.5, color: palette.body, bullet: true, breakLine: true, paraSpaceAfter: 8 },
+              })),
+            ],
+            {
+              shape: pptx.ShapeType.roundRect,
+              rectRadius: 0.08,
+              x: cx,
+              y: 1.75,
+              w: colW,
+              h: 4.75,
+              fill: { color: cIdx === 0 ? palette.cardBg : palette.surface },
+              line: { color: palette.border, width: 0.75 },
+              fontFace: FONT,
+              valign: 'top',
+              margin: [18, 18, 16, 18],
+              wrap: true,
+            },
+          )
+        })
+      } else if (!hasRightVisual && smart?.kind === 'cards-grid' && smart.cards.length >= 2) {
+        // Smart Layout 4: Structured Editorial Cards Grid (single native PowerPoint shape per card)
+        const count = smart.cards.length
+        const cols = count === 3 ? 3 : 2
+        const rowsCount = Math.ceil(count / cols)
+        const gapX = 0.28
+        const gapY = 0.26
+        const cardW = (11.73 - gapX * (cols - 1)) / cols
+        const cardH = (4.72 - gapY * (rowsCount - 1)) / rowsCount
+
+        smart.cards.forEach((card, cIdx) => {
+          const col = cIdx % cols
+          const row = Math.floor(cIdx / cols)
+          const cx = 0.8 + col * (cardW + gapX)
+          const cy = 1.72 + row * (cardH + gapY)
+
+          slide.addText(
+            [
+              {
+                text: card.number,
+                options: { fontSize: 10, bold: true, color: palette.muted, breakLine: true, paraSpaceAfter: 6 },
+              },
+              {
+                text: card.heading,
+                options: { fontSize: 14, bold: true, color: palette.title, breakLine: true, paraSpaceAfter: 8 },
+              },
+              ...(card.body
+                ? [{ text: card.body, options: { fontSize: 12, color: palette.body, breakLine: false } }]
+                : []),
+            ],
+            {
+              shape: pptx.ShapeType.roundRect,
+              rectRadius: 0.08,
+              x: cx,
+              y: cy,
+              w: cardW,
+              h: cardH,
+              fill: { color: palette.cardBg },
+              line: { color: palette.border, width: 0.75 },
+              fontFace: FONT,
+              valign: 'top',
+              margin: [16, 16, 14, 16],
+              wrap: true,
+            },
+          )
+        })
+      } else if (item.lines.length > 0) {
         // Single valid OOXML paragraph per line (never split bullet/non-bullet across runs)
         const bodyFont = hasBoth ? 13 : 14.5
         const textRuns: Array<{
@@ -855,7 +1186,7 @@ export async function exportSlidesAsPptx(
         })
 
         slide.addText(textRuns, {
-          x: 0.8,
+          x: isVisualLeft ? 7.23 : 0.8,
           y: 1.68,
           w: hasBoth ? 5.3 : 11.73,
           h: 4.85,
@@ -936,7 +1267,7 @@ export async function exportSlidesAsPptx(
         })
       } else if (item.imageSrc) {
         // Compute exact aspect-ratio-preserving box (guaranteed fallback via PNG header)
-        const boxX = hasBoth ? 6.4 : 1.1
+        const boxX = hasBoth ? (isVisualLeft ? 0.8 : 6.4) : 1.1
         const boxW = hasBoth ? 6.13 : 11.13
         const boxY = 1.66
         const boxH = 4.9
