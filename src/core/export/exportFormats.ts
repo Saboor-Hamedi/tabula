@@ -49,6 +49,7 @@ export function sanitizePdfText(raw: string): string {
     .replace(/[\u2022\u25cf\u25aa\u25b8]/g, '-')
     // Strip surrogate pairs (emojis) & control chars outside printable Latin-1
     .replace(/[\uD800-\uDFFF]/g, '')
+    // eslint-disable-next-line no-control-regex
     .replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, '')
     .replace(/[ \t]{2,}/g, ' ')
 }
@@ -283,20 +284,27 @@ export async function exportAnalysisAsPdf(
   const pageHeight = pdf.internal.pageSize.getHeight()
   const margin = PAGE_MARGIN_PT
   const contentWidth = pageWidth - margin * 2
-  const bottomLimit = pageHeight - margin - (includeUserPrompts ? 14 : 0)
-  let y = margin + 12
+  const bottomLimit = pageHeight - margin - (includeUserPrompts ? 18 : 0)
+  let y = margin + 8
+  const fontFamily = 'helvetica'
+  const cleanTitleForFooter = sanitizePdfText(cleanReportTitle(session.fileName) || 'Analysis Report').slice(0, 64)
 
   const ensureSpace = (neededHeight: number) => {
     if (y + neededHeight > bottomLimit) {
       pdf.addPage()
-      y = margin + 12
+      y = margin + 10
     }
   }
 
   // Clean executive title block for full-chat reports
   if (includeUserPrompts) {
+    // Subtle dark slate top accent bar
+    pdf.setFillColor(15, 23, 42)
+    pdf.rect(margin, y - 4, 42, 2.5, 'F')
+    y += 14
+
     const reportTitle = sanitizePdfText(cleanReportTitle(session.fileName) || 'Analysis Report')
-    pdf.setFont('times', 'bold')
+    pdf.setFont(fontFamily, 'bold')
     pdf.setFontSize(18)
     pdf.setTextColor(15, 23, 42)
     const titleLines = pdf.splitTextToSize(reportTitle, contentWidth) as string[]
@@ -320,10 +328,10 @@ export async function exportAnalysisAsPdf(
     if (userFiles.length > 0) {
       metaParts.push(`Sources: ${userFiles.slice(0, 6).join(', ')}${userFiles.length > 6 ? ` (+${userFiles.length - 6} more)` : ''}`)
     }
-    pdf.setFont('times', 'normal')
-    pdf.setFontSize(9.5)
+    pdf.setFont(fontFamily, 'normal')
+    pdf.setFontSize(9)
     pdf.setTextColor(100, 116, 139)
-    const metaLines = pdf.splitTextToSize(sanitizePdfText(metaParts.join(' | ')), contentWidth) as string[]
+    const metaLines = pdf.splitTextToSize(sanitizePdfText(metaParts.join('  |  ')), contentWidth) as string[]
     for (const line of metaLines) {
       pdf.text(line.trim(), margin, y)
       y += 13
@@ -331,7 +339,7 @@ export async function exportAnalysisAsPdf(
 
     y += 4
     pdf.setDrawColor(203, 213, 225)
-    pdf.setLineWidth(0.8)
+    pdf.setLineWidth(0.75)
     pdf.line(margin, y, margin + contentWidth, y)
     y += 18
   }
@@ -384,11 +392,15 @@ export async function exportAnalysisAsPdf(
       width = size && size.height > 0 ? (height * size.width) / size.height : maxW
     }
 
-    ensureSpace(height + 18)
+    ensureSpace(height + 22)
     try {
       const x = margin + (contentWidth - width) / 2
+      // Subtle crisp border frame around figures so white plots stand out cleanly
+      pdf.setDrawColor(226, 232, 240)
+      pdf.setLineWidth(0.6)
+      pdf.rect(x - 2, y - 2, width + 4, height + 4, 'S')
       pdf.addImage(dataUrl, format, x, y, width, height, undefined, 'FAST')
-      y += height + 18
+      y += height + 20
     } catch {
       // Ignore malformed image data URL so the rest of the report still saves cleanly
     }
@@ -420,14 +432,27 @@ export async function exportAnalysisAsPdf(
     const totalWeight = weights.reduce((a, b) => a + b, 0) || 1
     const colWidths = weights.map((w) => (w / totalWeight) * tableWidth)
 
+    // Detect numeric columns so numbers/percentages align cleanly to the right and text to the left
+    const numericCol = cleanHeaders.map((_h, cIdx) => {
+      const sample = cleanRows
+        .slice(0, 20)
+        .map((r) => (r[cIdx] ?? '').trim())
+        .filter((v) => v.length > 0 && v !== '-' && v !== 'N/A')
+      if (sample.length === 0) return false
+      const numHits = sample.filter((v) =>
+        /^[+-]?(?:[$€£¥]|Rp\.?|USD|IDR)?\s*[\d,]+(?:\.\d+)?(?:[%KMBTkmbt]|x)?$/i.test(v),
+      ).length
+      return numHits / sample.length >= 0.7
+    })
+
     // Dynamically scale table typography so wide tables never crush into 1-char vertical columns
     const tableFontSize =
-      colCount <= 4 ? 10.5 : colCount <= 6 ? 9.5 : colCount <= 9 ? 8.5 : 7.5
-    const lineHeight = Math.round(tableFontSize * 1.32)
-    const cellPadX = colCount <= 6 ? 5 : 3
-    const cellPadY = colCount <= 6 ? 8 : 6
+      colCount <= 4 ? 9.5 : colCount <= 6 ? 8.8 : colCount <= 9 ? 8 : 7.2
+    const lineHeight = Math.round(tableFontSize * 1.35)
+    const cellPadX = colCount <= 6 ? 6 : 3.5
+    const cellPadY = colCount <= 6 ? 9 : 7
 
-    pdf.setFont('times', 'bold')
+    pdf.setFont(fontFamily, 'bold')
     pdf.setFontSize(tableFontSize)
     const headerCellLines = cleanHeaders.map((h, i) =>
       pdf.splitTextToSize(h || ' ', Math.max(16, colWidths[i] - cellPadX * 2)) as string[],
@@ -436,11 +461,13 @@ export async function exportAnalysisAsPdf(
     const headerHeight = maxHeaderLines * lineHeight + cellPadY
 
     const computeRowLines = (row: string[]) => {
-      pdf.setFont('times', 'normal')
+      pdf.setFont(fontFamily, 'normal')
       pdf.setFontSize(tableFontSize)
-      return cleanHeaders.map((_h, cIdx) =>
-        pdf.splitTextToSize(row[cIdx] ?? '', Math.max(16, colWidths[cIdx] - cellPadX * 2)) as string[],
-      )
+      return cleanHeaders.map((_h, cIdx) => {
+        const rawCell = (row[cIdx] ?? '').slice(0, 420)
+        const split = pdf.splitTextToSize(rawCell, Math.max(16, colWidths[cIdx] - cellPadX * 2)) as string[]
+        return split.slice(0, 12)
+      })
     }
 
     const firstRowHeight =
@@ -449,7 +476,7 @@ export async function exportAnalysisAsPdf(
         : 0
 
     const renderTableHeader = () => {
-      pdf.setFont('times', 'bold')
+      pdf.setFont(fontFamily, 'bold')
       pdf.setFontSize(tableFontSize)
       let x = tableX
       for (let i = 0; i < colCount; i++) {
@@ -463,10 +490,14 @@ export async function exportAnalysisAsPdf(
         const lines = headerCellLines[i]
         const textBlockH = lines.length * lineHeight
         const startY = y + (headerHeight - textBlockH) / 2 + tableFontSize * 0.88
+        const isNum = numericCol[i]
         lines.forEach((line, lineIdx) => {
-          pdf.text(line.trim(), x + colW / 2, startY + lineIdx * lineHeight, {
-            align: 'center',
-          })
+          pdf.text(
+            line.trim(),
+            isNum ? x + colW - cellPadX : x + cellPadX,
+            startY + lineIdx * lineHeight,
+            { align: isNum ? 'right' : 'left' },
+          )
         })
         x += colW
       }
@@ -486,7 +517,7 @@ export async function exportAnalysisAsPdf(
 
       if (y + rowHeight > bottomLimit) {
         pdf.addPage()
-        y = margin + 12
+        y = margin + 10
         renderTableHeader()
       }
 
@@ -502,16 +533,20 @@ export async function exportAnalysisAsPdf(
           pdf.rect(x, y, colW, rowHeight, 'S')
         }
 
-        pdf.setFont('times', 'normal')
+        pdf.setFont(fontFamily, 'normal')
         pdf.setFontSize(tableFontSize)
         pdf.setTextColor(30, 41, 59)
         const lines = rowCellLines[cIdx]
         const textBlockH = lines.length * lineHeight
         const startY = y + (rowHeight - textBlockH) / 2 + tableFontSize * 0.88
+        const isNum = numericCol[cIdx]
         lines.forEach((line, lineIdx) => {
-          pdf.text(line.trim(), x + colW / 2, startY + lineIdx * lineHeight, {
-            align: 'center',
-          })
+          pdf.text(
+            line.trim(),
+            isNum ? x + colW - cellPadX : x + cellPadX,
+            startY + lineIdx * lineHeight,
+            { align: isNum ? 'right' : 'left' },
+          )
         })
         x += colW
       }
@@ -533,21 +568,22 @@ export async function exportAnalysisAsPdf(
   const drawUserPrompt = (promptText: string, turnNumber: number) => {
     const clean = sanitizePdfText(promptText).trim()
     if (!clean) return
-    pdf.setFont('times', 'bold')
-    pdf.setFontSize(11)
-    const padX = 10
+    pdf.setFont(fontFamily, 'bold')
+    pdf.setFontSize(10.5)
+    const padX = 11
     const padY = 8
-    const lineStep = 15
+    const lineStep = 14.5
     const wrapped = pdf.splitTextToSize(`Q${turnNumber}: ${clean}`, contentWidth - padX * 2) as string[]
     const boxHeight = wrapped.length * lineStep + padY * 2 - 3
 
-    ensureSpace(boxHeight + 18)
+    // Keep question card with the start of the assistant response so it never orphans at page bottom
+    ensureSpace(boxHeight + 48)
     pdf.setFillColor(248, 250, 252)
     pdf.setDrawColor(226, 232, 240)
     pdf.setLineWidth(0.6)
     pdf.rect(margin, y, contentWidth, boxHeight, 'FD')
     // Left accent stripe
-    pdf.setFillColor(51, 65, 85)
+    pdf.setFillColor(30, 41, 59)
     pdf.rect(margin, y, 3, boxHeight, 'F')
 
     pdf.setTextColor(15, 23, 42)
@@ -559,7 +595,7 @@ export async function exportAnalysisAsPdf(
     y += boxHeight + 14
   }
 
-  const bodyFontSize = 11.5
+  const bodyFontSize = 10.5
   const bodyLineStep = bodyFontSize * 1.48
 
   const drawMarkdown = (markdown: string) => {
@@ -579,7 +615,7 @@ export async function exportAnalysisAsPdf(
       paragraphBuffer = []
       if (!joined) return
 
-      pdf.setFont('times', 'normal')
+      pdf.setFont(fontFamily, 'normal')
       pdf.setFontSize(bodyFontSize)
       pdf.setTextColor(30, 41, 59)
       const wrapped = pdf.splitTextToSize(joined, contentWidth) as string[]
@@ -609,19 +645,26 @@ export async function exportAnalysisAsPdf(
         const level = headingMatch[1].length
         const headingText = sanitizePdfText(cleanHeadingText(headingMatch[2]))
         if (!headingText) continue
-        const fontSize = level === 1 ? 14 : 12
-        const lineStep = fontSize * 1.45
-        y += level === 1 ? 10 : 6
-        pdf.setFont('times', 'bold')
+        const fontSize = level === 1 ? 13.5 : level === 2 ? 12 : 11
+        const lineStep = fontSize * 1.4
+        y += level === 1 ? 10 : 7
+        pdf.setFont(fontFamily, 'bold')
         pdf.setFontSize(fontSize)
         pdf.setTextColor(15, 23, 42)
         const wrapped = pdf.splitTextToSize(headingText, contentWidth) as string[]
-        ensureSpace(wrapped.length * lineStep + 18)
+        ensureSpace(wrapped.length * lineStep + 22)
         for (const wLine of wrapped) {
           pdf.text(wLine.trim(), margin, y)
           y += lineStep
         }
-        y += 4
+        if (level === 1) {
+          pdf.setDrawColor(226, 232, 240)
+          pdf.setLineWidth(0.5)
+          pdf.line(margin, y - 3, margin + contentWidth, y - 3)
+          y += 5
+        } else {
+          y += 3
+        }
         continue
       }
 
@@ -630,13 +673,13 @@ export async function exportAnalysisAsPdf(
         flushParagraph()
         const quoteText = sanitizePdfText(cleanReportTitle(stripInlineFormatting(quoteMatch[1])))
         if (!quoteText) continue
-        pdf.setFont('times', 'italic')
+        pdf.setFont(fontFamily, 'italic')
         pdf.setFontSize(bodyFontSize)
         pdf.setTextColor(51, 65, 85)
-        const wrapped = pdf.splitTextToSize(quoteText, contentWidth - 10) as string[]
+        const wrapped = pdf.splitTextToSize(quoteText, contentWidth - 12) as string[]
         for (let i = 0; i < wrapped.length; i++) {
           ensureSpace(bodyLineStep)
-          drawJustifiedLine(wrapped[i], margin + 10, contentWidth - 10, i === wrapped.length - 1)
+          drawJustifiedLine(wrapped[i], margin + 12, contentWidth - 12, i === wrapped.length - 1)
           y += bodyLineStep
         }
         y += 6
@@ -647,17 +690,57 @@ export async function exportAnalysisAsPdf(
       if (listMatch) {
         flushParagraph()
         const bullet = listMatch[2] ? listMatch[2] : '-'
-        const itemText = sanitizePdfText(cleanReportTitle(stripInlineFormatting(listMatch[3])))
-        if (!itemText) continue
+        const rawItem = listMatch[3]
+        const boldLeadMatch = /^\*\*([^*]+)\*\*[:\s-]+(.*)$/.exec(rawItem)
         const indent = 16
-        pdf.setFont('times', 'normal')
         pdf.setFontSize(bodyFontSize)
         pdf.setTextColor(30, 41, 59)
+
+        if (boldLeadMatch) {
+          const lead = sanitizePdfText(cleanReportTitle(boldLeadMatch[1])).trim()
+          const rest = sanitizePdfText(cleanReportTitle(stripInlineFormatting(boldLeadMatch[2]))).trim()
+          const combined = rest ? `${lead}: ${rest}` : lead
+          const wrapped = pdf.splitTextToSize(combined, contentWidth - indent) as string[]
+          ensureSpace(bodyLineStep)
+          pdf.setFont(fontFamily, 'bold')
+          pdf.text(bullet, margin, y)
+          for (let i = 0; i < wrapped.length; i++) {
+            ensureSpace(bodyLineStep)
+            if (i === 0 && lead && wrapped[0].startsWith(`${lead}:`)) {
+              const leadPrefix = `${lead}:`
+              const tailOnFirst = wrapped[0].slice(leadPrefix.length)
+              pdf.setFont(fontFamily, 'bold')
+              pdf.setTextColor(15, 23, 42)
+              pdf.text(leadPrefix, margin + indent, y)
+              const leadW = pdf.getTextWidth(leadPrefix)
+              if (tailOnFirst.trim()) {
+                pdf.setFont(fontFamily, 'normal')
+                pdf.setTextColor(30, 41, 59)
+                pdf.text(tailOnFirst, margin + indent + leadW, y)
+              }
+            } else {
+              pdf.setFont(fontFamily, 'normal')
+              pdf.setTextColor(30, 41, 59)
+              drawJustifiedLine(
+                wrapped[i],
+                margin + indent,
+                contentWidth - indent,
+                i === wrapped.length - 1,
+              )
+            }
+            y += bodyLineStep
+          }
+          y += 3
+          continue
+        }
+
+        const itemText = sanitizePdfText(cleanReportTitle(stripInlineFormatting(rawItem)))
+        if (!itemText) continue
         const wrapped = pdf.splitTextToSize(itemText, contentWidth - indent) as string[]
         ensureSpace(bodyLineStep)
-        pdf.setFont('times', 'bold')
+        pdf.setFont(fontFamily, 'bold')
         pdf.text(bullet, margin, y)
-        pdf.setFont('times', 'normal')
+        pdf.setFont(fontFamily, 'normal')
         for (let i = 0; i < wrapped.length; i++) {
           ensureSpace(bodyLineStep)
           drawJustifiedLine(
@@ -800,15 +883,19 @@ export async function exportAnalysisAsPdf(
     }
   }
 
-  // Add subtle page numbers on full-chat reports
+  // Add clean running footer with subtle rule, report title, and page numbers
   if (includeUserPrompts) {
     const totalPages = pdf.getNumberOfPages()
-    pdf.setFont('times', 'normal')
-    pdf.setFontSize(9)
-    pdf.setTextColor(148, 163, 184)
     for (let p = 1; p <= totalPages; p++) {
       pdf.setPage(p)
-      pdf.text(`Page ${p} of ${totalPages}`, pageWidth - margin, pageHeight - 24, {
+      pdf.setDrawColor(226, 232, 240)
+      pdf.setLineWidth(0.5)
+      pdf.line(margin, pageHeight - 36, pageWidth - margin, pageHeight - 36)
+      pdf.setFont(fontFamily, 'normal')
+      pdf.setFontSize(8.5)
+      pdf.setTextColor(100, 116, 139)
+      pdf.text(cleanTitleForFooter, margin, pageHeight - 23)
+      pdf.text(`Page ${p} of ${totalPages}`, pageWidth - margin, pageHeight - 23, {
         align: 'right',
       })
     }

@@ -1,9 +1,9 @@
-import { memo, useContext, useRef, useState, type ReactNode } from 'react'
+import { memo, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import type { Components } from 'react-markdown'
 import { CheckIcon, CopyIcon, DownloadIcon, SheetIcon } from '../common/Icons'
-import { SessionActionsContext } from '../session/sessionContext'
+import { SessionActionsContext, SessionStateContext } from '../session/sessionContext'
 import { CodeBlock } from './CodeBlock'
 import { VideoCard } from './VideoCard'
 import { parseVideoUrl } from './videoUtils'
@@ -138,8 +138,114 @@ function MarkdownTable({ children }: { children: ReactNode }) {
   )
 }
 
+const DOC_PAGE_HREF_PREFIX = 'https://tabula.doc/page/'
+
+/**
+ * Turns inline `Page 4` / `Pages 4-6` / `p. 4` citations into clickable links
+ * when the active session has an attached PDF/Word document, skipping code blocks
+ * and existing Markdown links.
+ */
+function linkifyPageCitations(markdown: string, docNames: readonly string[]): string {
+  const parts = markdown.split(/(```[\s\S]*?```|`[^`\n]+`|\[[^\]]+\]\([^)]+\))/g)
+  return parts
+    .map((part, idx) => {
+      if (idx % 2 === 1) return part
+      return part.replace(
+        /(?<![[\w])(\*{0,2}(?:Pages?|pp?\.)\s*(\d+)(?:\s*[-–—]\s*\d+)?\*{0,2})(?![\w\]])/gi,
+        (full, _label, firstPage, offset: number, source: string) => {
+          const cleanLabel = full.replace(/^\*+|\*+$/g, '').trim()
+          let matchedDoc = ''
+          if (docNames.length > 1) {
+            const lookbehind = source.slice(Math.max(0, offset - 140), offset).toLowerCase()
+            let bestPos = -1
+            for (const name of docNames) {
+              const lower = name.toLowerCase()
+              const stem = lower.replace(/\.(pdf|docx|doc)$/i, '')
+              const pos = Math.max(lookbehind.lastIndexOf(lower), stem.length >= 4 ? lookbehind.lastIndexOf(stem) : -1)
+              if (pos > bestPos) {
+                bestPos = pos
+                matchedDoc = name
+              }
+            }
+          }
+          const docParam = matchedDoc ? `?doc=${encodeURIComponent(matchedDoc)}` : ''
+          return `[${cleanLabel}](${DOC_PAGE_HREF_PREFIX}${firstPage}${docParam})`
+        },
+      )
+    })
+    .join('')
+}
+
+function DocPageCitation({
+  page,
+  preferredFileName,
+  children,
+}: {
+  page: number
+  preferredFileName?: string
+  children: ReactNode
+}) {
+  const sessionState = useContext(SessionStateContext)
+  const sessionActions = useContext(SessionActionsContext)
+  const activeSession = sessionState?.activeSession
+  const docs = activeSession?.documents ?? []
+  const matchedDoc = preferredFileName
+    ? docs.find((d) => d.fileName.toLowerCase() === preferredFileName.toLowerCase())
+    : undefined
+  const firstDoc = matchedDoc ?? docs[0]
+  const fallbackFileName =
+    activeSession &&
+    (activeSession.fileType === 'pdf' ||
+      activeSession.fileType === 'docx' ||
+      activeSession.fileType === 'doc')
+      ? activeSession.fileName
+      : null
+  const targetFileName = firstDoc?.fileName ?? fallbackFileName
+
+  if (!activeSession || !targetFileName || !sessionActions) {
+    return <span className="md-doc-cite-pill is-static">{children}</span>
+  }
+
+  return (
+    <button
+      type="button"
+      className="md-doc-cite-pill"
+      onClick={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        sessionActions.openDocumentPreview({
+          sessionId: activeSession.id,
+          fileName: targetFileName,
+          initialPage: page,
+        })
+      }}
+      title={`Open ${targetFileName} at Page ${page}`}
+    >
+      {children}
+    </button>
+  )
+}
+
 const components: Components = {
   a: ({ href, children }) => {
+    if (href && href.startsWith(DOC_PAGE_HREF_PREFIX)) {
+      const rest = href.slice(DOC_PAGE_HREF_PREFIX.length)
+      const [pagePart, queryPart] = rest.split('?')
+      const page = parseInt(pagePart, 10)
+      let preferredFileName: string | undefined
+      if (queryPart) {
+        const params = new URLSearchParams(queryPart)
+        const doc = params.get('doc')
+        if (doc) preferredFileName = doc
+      }
+      if (Number.isFinite(page) && page > 0) {
+        return (
+          <DocPageCitation page={page} preferredFileName={preferredFileName}>
+            {children}
+          </DocPageCitation>
+        )
+      }
+    }
     const video = parseVideoUrl(href)
     if (video) {
       return <VideoCard video={video}>{children}</VideoCard>
@@ -175,10 +281,30 @@ const components: Components = {
 }
 
 export const MarkdownText = memo(function MarkdownText({ content }: { content: string }) {
+  const sessionState = useContext(SessionStateContext)
+  const activeSession = sessionState?.activeSession
+  const hasDocs = Boolean(
+    (activeSession?.documents?.length ?? 0) > 0 ||
+      activeSession?.fileType === 'pdf' ||
+      activeSession?.fileType === 'docx' ||
+      activeSession?.fileType === 'doc',
+  )
+  const docNames = useMemo(
+    () => (activeSession?.documents ?? []).map((d) => d.fileName),
+    [activeSession?.documents],
+  )
+  const renderedContent = useMemo(
+    () => (hasDocs ? linkifyPageCitations(content, docNames) : content),
+    [content, docNames, hasDocs],
+  )
   return (
     <div className="markdown">
-      <Markdown remarkPlugins={[remarkGfm]} components={components}>
-        {content}
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        urlTransform={(url) => url}
+        components={components}
+      >
+        {renderedContent}
       </Markdown>
     </div>
   )

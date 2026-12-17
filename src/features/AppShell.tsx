@@ -33,6 +33,11 @@ const SpreadsheetModal = lazy(() =>
     default: module.SpreadsheetModal,
   })),
 )
+const DocumentPreviewModal = lazy(() =>
+  import('./documents/DocumentPreviewModal').then((module) => ({
+    default: module.DocumentPreviewModal,
+  })),
+)
 
 /**
  * Application shell.
@@ -70,6 +75,7 @@ export function AppShell() {
     sheetPicker,
     clearChatConfirmOpen,
     spreadsheetSource,
+    documentPreview,
   } = useSessionState()
   const activeUserTables = (activeSession?.tables ?? []).filter((t) => !t.generated)
   const activeDocuments = activeSession?.documents ?? []
@@ -85,6 +91,7 @@ export function AppShell() {
     cancelClearChat,
     confirmClearChat,
     closeSpreadsheet,
+    closeDocumentPreview,
     uploadFiles,
     sendMessage,
     newChat,
@@ -419,6 +426,16 @@ export function AppShell() {
                 closeSpreadsheet()
                 void sendMessage(prompt)
               }}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      ) : null}
+      {documentPreview ? (
+        <ErrorBoundary inline panelName="Document preview">
+          <Suspense fallback={null}>
+            <DocumentPreviewModal
+              request={documentPreview}
+              onClose={closeDocumentPreview}
             />
           </Suspense>
         </ErrorBoundary>

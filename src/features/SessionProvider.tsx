@@ -147,6 +147,8 @@ import {
   useSession,
   useSessionState,
   useSessionActions,
+  type DocumentPreviewRequest,
+  type ReplyQuote,
   type SheetPickerRequest,
   type SessionState,
   type SessionActions,
@@ -276,6 +278,31 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const dismissUploadErrors = useCallback(() => {
+    setUpload((current) => (current.phase === "error" ? IDLE_UPLOAD : current));
+    setUploadQueue((prev) => prev.filter((item) => item.phase !== "error"));
+  }, []);
+
+  const errorSignature = useMemo(() => {
+    const queueErrors = uploadQueue
+      .filter((item) => item.phase === "error")
+      .map((item) => `${item.id}:${item.fileName}:${item.message}`)
+      .join("|");
+    const singleError =
+      upload.phase === "error" ? `${upload.fileName ?? ""}:${upload.message}` : "";
+    return `${queueErrors}||${singleError}`;
+  }, [upload.fileName, upload.message, upload.phase, uploadQueue]);
+
+  useEffect(() => {
+    const hasError =
+      upload.phase === "error" || uploadQueue.some((item) => item.phase === "error");
+    if (!hasError) return;
+    const timer = window.setTimeout(() => {
+      dismissUploadErrors();
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [dismissUploadErrors, errorSignature, upload.phase, uploadQueue]);
+
   useEffect(() => {
     if (upload.phase !== "done") return;
     const timer = window.setTimeout(() => {
@@ -290,6 +317,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
   const [spreadsheetSource, setSpreadsheetSource] =
     useState<SpreadsheetSource | null>(null);
+  const [documentPreview, setDocumentPreview] =
+    useState<DocumentPreviewRequest | null>(null);
+  const openDocumentPreview = useCallback((req: DocumentPreviewRequest) => {
+    setDocumentPreview(req);
+  }, []);
+  const closeDocumentPreview = useCallback(() => {
+    setDocumentPreview(null);
+  }, []);
+  const [replyQuote, setReplyQuoteState] = useState<ReplyQuote | null>(null);
+  const setReplyQuote = useCallback((quote: ReplyQuote | null) => {
+    setReplyQuoteState(quote);
+  }, []);
+  const clearReplyQuote = useCallback(() => {
+    setReplyQuoteState(null);
+  }, []);
   const [model, setModelState] = useState<ModelId>(() => getStoredModel());
   const modelRef = useRef<ModelId>(model);
   modelRef.current = model;
@@ -561,7 +603,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           updateUploadProgress(queueId, {
             phase: "ingesting",
             fileName: file.name,
-            message: "Extracting & embedding document…",
+            message: "Reading your document…",
           });
 
           const docMeta = await ingestDocumentFile({
@@ -667,8 +709,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             phase: "done",
             fileName: file.name,
             message: replacedExisting
-              ? `Updated ${file.name} (${docMeta.pageCount}p · ${docMeta.chunkCount} chunks embedded).`
-              : `Embedded ${file.name} (${docMeta.pageCount}p · ${docMeta.chunkCount} chunks).`,
+              ? `Updated ${file.name} (${docMeta.pageCount}p).`
+              : `Loaded ${file.name} (${docMeta.pageCount}p).`,
           });
           return;
         }
@@ -2480,6 +2522,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       clearChatConfirmOpen,
       notesVersion,
       spreadsheetSource,
+      documentPreview,
+      replyQuote,
     }),
     [
       activeSession,
@@ -2502,6 +2546,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       sheetPicker,
       sidebarOpen,
       spreadsheetSource,
+      documentPreview,
+      replyQuote,
       streamingSessionId,
       traces,
       upload,
@@ -2514,6 +2560,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () => ({
       uploadFile,
       uploadFiles,
+      dismissUploadErrors,
       attachSessionFile,
       newChat,
       selectSession,
@@ -2553,6 +2600,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       clearChat,
       openSpreadsheet,
       closeSpreadsheet,
+      openDocumentPreview,
+      closeDocumentPreview,
+      setReplyQuote,
+      clearReplyQuote,
     }),
     [
       cancelClearChat,
@@ -2583,6 +2634,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       openReport,
       openSettings,
       openSpreadsheet,
+      openDocumentPreview,
+      closeDocumentPreview,
+      setReplyQuote,
+      clearReplyQuote,
       requestClearChat,
       runPythonCode,
       runSqlCode,
@@ -2596,6 +2651,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       toggleSidebar,
       uploadFile,
       uploadFiles,
+      dismissUploadErrors,
     ],
   );
 

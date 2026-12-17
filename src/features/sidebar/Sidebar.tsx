@@ -1,9 +1,9 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { ACCEPTED_EXTENSIONS } from '../../core/constants'
 import { openPricingModal, useUsageStatus } from '../../core/supabase/usage'
-import { formatBytes, formatCount } from '../../core/utils/format'
+import { formatCount } from '../../core/utils/format'
 import { EmptyPlaceholder } from '../common/EmptyPlaceholder'
-import { DatabaseIcon, PlusIcon, SidebarIcon, TrashIcon } from '../common/Icons'
+import { DatabaseIcon, PlusIcon, SidebarIcon } from '../common/Icons'
 import { useSessionActions, useSessionState } from '../SessionProvider'
 import { UploadStatus } from '../upload/UploadStatus'
 import { SessionCard } from './SessionCard'
@@ -60,14 +60,14 @@ export function Sidebar({
   onSelectSessionComplete,
 }: SidebarProps) {
   const { sessions, activeSession, upload, uploadQueue } = useSessionState()
-  const { selectSession, uploadFiles, newChat, clearAllLocalData } = useSessionActions()
+  const { selectSession, uploadFiles, dismissUploadErrors, newChat } =
+    useSessionActions()
   const { usage } = useUsageStatus()
   const trialExpired = Boolean(usage?.trialExpired)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const listScrollRef = useRef<HTMLDivElement>(null)
   const [sourceQuery, setSourceQuery] = useState('')
   const deferredQuery = useDeferredValue(sourceQuery)
-  const [confirmClearAll, setConfirmClearAll] = useState(false)
   const [scrollTop, setScrollTop] = useState(0)
   const [viewportHeight, setViewportHeight] = useState(520)
   const [expandedOverrides, setExpandedOverrides] = useState<Record<string, boolean>>({})
@@ -127,11 +127,6 @@ export function Sidebar({
           total + (session?.tables ?? []).reduce((sum, table) => sum + (table?.rowCount ?? 0), 0),
         0,
       ),
-    [sessions],
-  )
-
-  const totalBytes = useMemo(
-    () => sessions.reduce((total, session) => total + (session?.fileSize ?? 0), 0),
     [sessions],
   )
 
@@ -420,51 +415,8 @@ export function Sidebar({
           })()}
         </div>
 
-        <UploadStatus state={upload} queue={uploadQueue} />
+        <UploadStatus state={upload} queue={uploadQueue} onDismiss={dismissUploadErrors} />
       </div>
-
-      {sessions.length > 0 ? (
-        <div className="sidebar-storage-bar" title="Saved locally in your browser">
-          <div className="sidebar-storage-info">
-            <DatabaseIcon size={12} />
-            <span>
-              {formatCount(sessions.length)} · {formatBytes(totalBytes)}
-            </span>
-          </div>
-          {confirmClearAll ? (
-            <div className="sidebar-storage-confirm">
-              <button
-                type="button"
-                className="sidebar-storage-clear-btn is-confirm"
-                onClick={() => {
-                  setConfirmClearAll(false)
-                  void clearAllLocalData()
-                }}
-              >
-                Delete all
-              </button>
-              <button
-                type="button"
-                className="sidebar-storage-cancel-btn"
-                onClick={() => setConfirmClearAll(false)}
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="sidebar-storage-clear-btn"
-              onClick={() => setConfirmClearAll(true)}
-              title="Delete all saved sessions and files"
-              aria-label="Delete all saved sessions"
-            >
-              <TrashIcon size={12} />
-              <span>Clear</span>
-            </button>
-          )}
-        </div>
-      ) : null}
 
       <SidebarFooter />
     </aside>

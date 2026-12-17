@@ -74,9 +74,13 @@ function deriveFallbackFollowUps(content: string, datasetName: string | null): s
 }
 
 function formatTraceStepLabel(trace: ToolTraceEntry): string {
-  const purpose =
+  const rawPurpose =
     typeof trace.args?.purpose === 'string' && trace.args.purpose.trim().length > 0
       ? trace.args.purpose.trim()
+      : null
+  const purpose =
+    rawPurpose && !/\b(python|duckdb|pyodide|sql|indexeddb|bm25|vector)\b/i.test(rawPurpose)
+      ? rawPurpose
       : null
   if (purpose) return purpose
   if (trace.toolName === 'search_web') {
@@ -94,7 +98,7 @@ function formatTraceStepLabel(trace: ToolTraceEntry): string {
     } catch {
       host = rawUrl.slice(0, 42)
     }
-    return host ? `Scraping website: ${host}…` : 'Scraping website data…'
+    return host ? `Gathering website data: ${host}…` : 'Gathering website data…'
   }
   if (trace.toolName === 'save_dataset') {
     const title =
@@ -103,9 +107,9 @@ function formatTraceStepLabel(trace: ToolTraceEntry): string {
         : ''
     return title ? `Preparing "${title}" spreadsheet…` : 'Preparing spreadsheet table…'
   }
-  if (trace.toolName === 'inspect_schema') return 'Reading your spreadsheet columns…'
-  if (trace.toolName === 'search_documents') return 'Searching embedded PDF & Word documents…'
-  if (trace.toolName === 'read_document') return 'Reading document pages…'
+  if (trace.toolName === 'inspect_schema') return 'Reading your file…'
+  if (trace.toolName === 'search_documents') return 'Searching your documents…'
+  if (trace.toolName === 'read_document') return 'Reading your document…'
   if (trace.toolName === 'run_python') return 'Analyzing your data & building charts…'
   return 'Calculating metrics & insights…'
 }

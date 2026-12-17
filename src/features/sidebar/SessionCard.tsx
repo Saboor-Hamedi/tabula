@@ -36,8 +36,12 @@ export const SessionCard = memo(function SessionCard({
   onSelect,
 }: SessionCardProps) {
   const { spreadsheetSource } = useSessionState()
-  const { openSpreadsheet, removeSessionTable, removeSessionDocument, downloadSessionDocument } =
-    useSessionActions()
+  const {
+    openSpreadsheet,
+    openDocumentPreview,
+    removeSessionTable,
+    removeSessionDocument,
+  } = useSessionActions()
   const userTables = useMemo(
     () => (session?.tables ?? []).filter((t) => !t.generated),
     [session?.tables],
@@ -190,9 +194,9 @@ export const SessionCard = memo(function SessionCard({
                 onClick={(e) => {
                   e.stopPropagation()
                   if (!active) onSelect(session.id)
-                  void downloadSessionDocument(session.id, doc.fileName)
+                  openDocumentPreview({ sessionId: session.id, fileName: doc.fileName, initialPage: 1 })
                 }}
-                title={`${doc.fileName} (${doc.fileType.toUpperCase()} · ${doc.pageCount}p · ${doc.chunkCount} embedded chunks) — Click to download`}
+                title={`Preview ${doc.fileName} (${doc.fileType.toUpperCase()} · ${doc.pageCount} pages)`}
               >
                 <FileIcon size={12} className="session-subfile-icon" />
                 <span className="session-subfile-name">{doc.fileName}</span>

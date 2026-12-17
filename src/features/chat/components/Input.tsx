@@ -6,7 +6,8 @@ import {
   countWords,
   validateUserPrompt,
 } from '../../../core/utils/promptGuard'
-import { AlertIcon, SendIcon, StopIcon } from '../../common/Icons'
+import { AlertIcon, CloseIcon, SendIcon, StopIcon } from '../../common/Icons'
+import type { ReplyQuote } from '../../session/sessionContext'
 
 /**
  * Auto-growing composer textarea with a strict 300-word cap, live `0/300`
@@ -21,6 +22,8 @@ export interface ChatInputProps {
   disabled: boolean
   streaming: boolean
   placeholder: string
+  replyQuote?: ReplyQuote | null
+  onClearReplyQuote?: () => void
 }
 
 const MAX_HEIGHT = 200
@@ -33,6 +36,8 @@ export function Input({
   disabled,
   streaming,
   placeholder,
+  replyQuote = null,
+  onClearReplyQuote,
 }: ChatInputProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
@@ -75,6 +80,40 @@ export function Input({
         disabled ? 'is-disabled' : ''
       } ${hasBlockingError ? 'is-invalid' : ''}`}
     >
+      {replyQuote ? (
+        <div className="composer-quote-strip">
+          <div className="composer-quote-chip" title={replyQuote.text}>
+            <svg
+              viewBox="0 0 16 16"
+              width="12"
+              height="12"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="composer-quote-chip-icon"
+              aria-hidden="true"
+            >
+              <path d="M5 4H3v4h2v2H3" />
+              <path d="M12 4h-2v4h2v2h-2" />
+            </svg>
+            <span className="composer-quote-chip-text">{replyQuote.text}</span>
+            {onClearReplyQuote ? (
+              <button
+                type="button"
+                className="composer-quote-chip-close"
+                onClick={onClearReplyQuote}
+                aria-label="Remove quoted selection"
+                title="Remove"
+              >
+                <CloseIcon size={11} />
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       <div className="composer-input-row">
         <img
           src={logoUrl}

@@ -11,7 +11,45 @@
  * and completely private in the user's browser.
  */
 
-export const EMBEDDING_DIM = 256
+export const EMBEDDING_DIM = 384
+
+/**
+ * Cross-domain semantic concept clusters so queries match conceptually equivalent
+ * passages even when exact wording differs (e.g. "attrition" <-> "churn"/"retention",
+ * "sales" <-> "revenue"/"turnover", "earnings" <-> "profit"/"margin"/"ebitda").
+ */
+const CONCEPT_GROUPS: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ['revenue', ['revenue', 'sales', 'income', 'turnover', 'topline', 'arr', 'mrr', 'bookings', 'receipt', 'proceeds']],
+  ['profit', ['profit', 'margin', 'earning', 'ebitda', 'profitability', 'net', 'roi', 'roas', 'yield', 'surplus']],
+  ['cost', ['cost', 'expense', 'spend', 'expenditure', 'budget', 'overhead', 'opex', 'cogs', 'capex', 'burn']],
+  ['retention', ['churn', 'attrition', 'retention', 'cancel', 'cancellation', 'renewal', 'dropoff', 'loyalty', 'stickiness']],
+  ['contract', ['termination', 'terminate', 'clause', 'notice', 'agreement', 'contract', 'obligation', 'covenant', 'breach', 'expiry', 'expiration']],
+  ['risk', ['risk', 'liability', 'indemnity', 'compliance', 'audit', 'penalty', 'exposure', 'vulnerability', 'threat', 'mitigation']],
+  ['growth', ['growth', 'grow', 'increase', 'expansion', 'expand', 'surge', 'gain', 'uptrend', 'acceleration', 'yoy', 'mom', 'scale']],
+  ['decline', ['decline', 'decrease', 'drop', 'fall', 'contraction', 'loss', 'downtrend', 'slowdown', 'shrink', 'slump']],
+  ['customer', ['customer', 'client', 'buyer', 'user', 'subscriber', 'account', 'segment', 'cohort', 'audience', 'consumer']],
+  ['strategy', ['strategy', 'roadmap', 'plan', 'initiative', 'objective', 'goal', 'milestone', 'recommendation', 'priority', 'action']],
+  ['pricing', ['pricing', 'price', 'tariff', 'fee', 'rate', 'discount', 'tier', 'subscription', 'quote', 'invoice']],
+  ['market', ['market', 'competitor', 'competition', 'industry', 'benchmark', 'share', 'positioning', 'demand', 'trend']],
+  ['product', ['product', 'sku', 'catalog', 'feature', 'offering', 'inventory', 'merchandise', 'launch', 'release']],
+  ['operations', ['operation', 'supply', 'logistics', 'fulfillment', 'delivery', 'workflow', 'efficiency', 'bottleneck', 'capacity']],
+  ['people', ['employee', 'staff', 'team', 'hire', 'hiring', 'onboarding', 'training', 'talent', 'workforce', 'headcount']],
+  ['learning', ['learn', 'learning', 'study', 'memory', 'recall', 'practice', 'habit', 'focus', 'comprehension', 'retention', 'skill', 'mastery']],
+  ['finance', ['cash', 'cashflow', 'liquidity', 'debt', 'equity', 'valuation', 'balance', 'asset', 'forecast', 'projection']],
+  ['quality', ['anomaly', 'outlier', 'error', 'defect', 'missing', 'duplicate', 'accuracy', 'quality', 'issue', 'gap']],
+]
+
+const TERM_TO_CONCEPTS: Map<string, string[]> = (() => {
+  const map = new Map<string, string[]>()
+  for (const [concept, terms] of CONCEPT_GROUPS) {
+    for (const term of terms) {
+      const list = map.get(term) ?? []
+      list.push(concept)
+      map.set(term, list)
+    }
+  }
+  return map
+})()
 
 const STOPWORDS = new Set([
   'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'for', 'from', 'has', 'have',
@@ -90,7 +128,7 @@ function lightStem(token: string): string {
 function addSignedFeature(vec: Float32Array, feature: string, weight: number): void {
   const h1 = hash32(feature, 2166136261)
   const h2 = hash32(feature, 374761393)
-  const idx = h1 & (EMBEDDING_DIM - 1)
+  const idx = h1 % EMBEDDING_DIM
   const sign = (h2 & 1) === 0 ? 1 : -1
   vec[idx] += sign * weight
 }
@@ -115,16 +153,24 @@ export function embedText(text: string, heading?: string): EmbeddedChunkPayload 
 
   const vec = new Float32Array(EMBEDDING_DIM)
 
-  // 1. Sublinear TF unigrams
+  // 1. Sublinear TF unigrams + semantic concept expansion
+  const conceptWeights = new Map<string, number>()
   for (const [term, count] of termCounts.entries()) {
     const tfWeight = 1 + Math.log(count)
     const numericBoost = /\d/.test(term) ? 1.25 : 1.0
     addSignedFeature(vec, `u:${term}`, tfWeight * numericBoost)
 
+    const concepts = TERM_TO_CONCEPTS.get(term)
+    if (concepts) {
+      for (const c of concepts) {
+        conceptWeights.set(c, (conceptWeights.get(c) ?? 0) + tfWeight)
+      }
+    }
+
     // 2. Character 3-grams and 4-grams for fuzzy/morphological similarity
     if (term.length >= 4 && !/^\d+$/.test(term)) {
       const padded = `<${term}>`
-      const gramWeight = 0.32 * tfWeight
+      const gramWeight = 0.3 * tfWeight
       const maxGrams = Math.min(padded.length - 3, 10)
       for (let i = 0; i <= maxGrams; i++) {
         addSignedFeature(vec, `c3:${padded.slice(i, i + 3)}`, gramWeight)
@@ -136,6 +182,12 @@ export function embedText(text: string, heading?: string): EmbeddedChunkPayload 
         }
       }
     }
+  }
+
+  // Inject semantic concept features with high weight so synonyms align strongly
+  for (const [concept, totalW] of conceptWeights.entries()) {
+    addSignedFeature(vec, `sem:${concept}`, 1.6 * (1 + Math.log(totalW)))
+    addSignedFeature(vec, `sem2:${concept}`, 1.1 * (1 + Math.log(totalW)))
   }
 
   // 3. Word bigrams for phrase semantics

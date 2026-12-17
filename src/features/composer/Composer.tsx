@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import {
   findDimensions,
   findEntityColumn,
@@ -59,8 +59,8 @@ function getPersonalGreeting(isSignedIn: boolean, displayName: string): string {
 }
 
 export function Composer({ centered = false }: { centered?: boolean } = {}) {
-  const { activeSession, sessions, digest, isStreaming, upload } = useSessionState()
-  const { sendMessage, stopStreaming, uploadFiles } = useSessionActions()
+  const { activeSession, sessions, digest, isStreaming, upload, replyQuote } = useSessionState()
+  const { sendMessage, stopStreaming, uploadFiles, clearReplyQuote } = useSessionActions()
   const user = useAuthUser()
   const displayName = useDisplayName()
   const isSignedIn = Boolean(user && !user.is_anonymous)
@@ -170,6 +170,12 @@ export function Composer({ centered = false }: { centered?: boolean } = {}) {
     return chips.slice(0, 4)
   }, [activeSession, centered, digest, sessions.length])
 
+  useEffect(() => {
+    if (!replyQuote) return
+    const textarea = document.querySelector<HTMLTextAreaElement>('.composer textarea')
+    textarea?.focus()
+  }, [replyQuote])
+
   const handleSubmit = () => {
     if (isSuspended) return
     if (blockedReason) {
@@ -178,7 +184,20 @@ export function Composer({ centered = false }: { centered?: boolean } = {}) {
     }
     const check = validateUserPrompt(value)
     if (!check.ok) return
+    const activeQuote = replyQuote
     setValue('')
+    if (activeQuote) {
+      clearReplyQuote()
+      const cleanQuote = activeQuote.text.replace(/\s+/g, ' ').trim()
+      const displayExcerpt = cleanQuote.length > 220 ? `${cleanQuote.slice(0, 219)}…` : cleanQuote
+      const visiblePrompt = `> "${displayExcerpt}"\n\n${check.sanitized}`
+      const hiddenContext =
+        activeQuote.source === 'assistant'
+          ? `The user selected and is replying specifically to this exact excerpt from YOUR previous response:\n> "${cleanQuote}"\nRecognize that you said this in your earlier response and directly address, clarify, or expand on it.`
+          : `The user highlighted this exact excerpt from ${activeQuote.label}:\n> "${cleanQuote}"\nAddress this exact passage directly.`
+      void sendMessage(visiblePrompt, { hiddenContext })
+      return
+    }
     void sendMessage(check.sanitized)
   }
 
@@ -282,6 +301,8 @@ export function Composer({ centered = false }: { centered?: boolean } = {}) {
           onStop={stopStreaming}
           disabled={disabled}
           streaming={isStreaming}
+          replyQuote={replyQuote}
+          onClearReplyQuote={clearReplyQuote}
           placeholder={
             blockedReason === 'quota-exceeded' || blockedReason === 'guest-limit'
               ? 'Trial tokens finished — upgrade to Lumina Tabula Pro to continue…'

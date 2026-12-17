@@ -6,7 +6,16 @@ import {
   rankChunksHybrid,
   type SearchableChunk,
 } from './embedder'
-import { chunkParsedPages, extractDocxXmlToPages } from './parseDocument'
+import { processPagesInWorker } from '../workers/documentClient'
+import {
+  chunkParsedPages,
+  extractDocxXmlToPages,
+  extractTopKeyTerms,
+  formatDetectedPdfTables,
+  healPdfHyphenation,
+  joinPdfLineRuns,
+  stripRepeatingPageChrome,
+} from './parseDocument'
 
 describe('document embedder and hybrid search', () => {
   it('produces L2-normalized 256-dim dense vectors and BM25 term frequencies', () => {
@@ -92,5 +101,66 @@ describe('DOCX OOXML extraction and semantic chunking', () => {
     expect(chunks.length).toBeGreaterThanOrEqual(1)
     expect(chunks[0].page).toBe(1)
     expect(chunks[0].heading).toBe('Annual Growth Plan')
+  })
+
+  it('heals kerning splits, preserves wide PDF table columns, strips repeating chrome, and heals hyphenation', () => {
+    // Kerning split ("Re" + "venue") vs wide column gap ("Revenue" | "$14.2M")
+    const joined = joinPdfLineRuns([
+      { x: 50, width: 12, fontSize: 10, str: 'Re' },
+      { x: 62.4, width: 28, fontSize: 10, str: 'venue' },
+      { x: 180, width: 35, fontSize: 10, str: '$14.2M' },
+      { x: 260, width: 30, fontSize: 10, str: '+24.5%' },
+    ])
+    expect(joined.text).toBe('Revenue | $14.2M | +24.5%')
+
+    const tableRes = formatDetectedPdfTables([
+      'Metric | Q4 | Growth',
+      'Revenue | $14.2M | +24.5%',
+      'Margin | 68.4% | +7.2%',
+    ])
+    expect(tableRes.tableCount).toBe(1)
+    expect(tableRes.text).toContain('| Metric | Q4 | Growth |')
+    expect(tableRes.text).toContain('| --- | --- | --- |')
+
+    expect(healPdfHyphenation('Cloud margins are improv-\ning rapidly.')).toBe(
+      'Cloud margins are improving rapidly.',
+    )
+
+    const stripped = stripRepeatingPageChrome([
+      { page: 1, lines: ['CONFIDENTIAL BOARD DECK', 'First page body', 'Page 1 of 3'], headings: [] },
+      { page: 2, lines: ['CONFIDENTIAL BOARD DECK', 'Second page body', 'Page 2 of 3'], headings: [] },
+      { page: 3, lines: ['CONFIDENTIAL BOARD DECK', 'Third page body', 'Page 3 of 3'], headings: [] },
+    ])
+    expect(stripped[0].lines).toEqual(['First page body'])
+    expect(stripped[2].lines).toEqual(['Third page body'])
+
+    const terms = extractTopKeyTerms('EBITDA grew with EBITDA margin expansion and enterprise renewals and enterprise churn reduction.')
+    expect(terms).toContain('ebitda')
+    expect(terms).toContain('enterprise')
+  })
+
+  it('matches conceptual synonyms with 384-dim semantic expansion and processes pages via worker client', async () => {
+    expect(EMBEDDING_DIM).toBe(384)
+    const passage = embedText('Improving subscriber retention and lowering cancellation rates across cohorts.')
+    const synonymQuery = embedText('How do we reduce customer attrition?')
+    const unrelated = embedText('Office parking badge schedule and cafeteria menu.')
+
+    expect(cosineSimilarity(passage.vector, synonymQuery.vector)).toBeGreaterThan(
+      cosineSimilarity(passage.vector, unrelated.vector) + 0.12,
+    )
+
+    const workerRes = await processPagesInWorker({
+      sessionId: 's-worker',
+      fileKey: 'book.pdf',
+      fileName: 'book.pdf',
+      kind: 'pdf',
+      pages: [
+        { page: 1, text: '## Active Recall\n\nTesting yourself strengthens long-term memory retention.', headings: ['Active Recall'] },
+      ],
+      tableCount: 0,
+    })
+    expect(workerRes.ok).toBe(true)
+    expect(workerRes.records).toHaveLength(1)
+    expect(workerRes.records[0].vector).toHaveLength(384)
   })
 })

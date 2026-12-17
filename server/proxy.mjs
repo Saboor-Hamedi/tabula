@@ -21,7 +21,7 @@ const CSP_POLICY = [
   "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com",
   "img-src 'self' https: data: blob:",
   "font-src 'self' data: blob: https://fonts.gstatic.com https://fonts.googleapis.com https://cdn.jsdelivr.net",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.github.com https://img.shields.io https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org https://api.stripe.com https://fonts.googleapis.com https://fonts.gstatic.com blob: data:",
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.github.com https://img.shields.io https://cdn.jsdelivr.net https://pypi.org https://files.pythonhosted.org https://api.stripe.com https://fonts.googleapis.com https://fonts.gstatic.com https://api.dictionaryapi.dev https://api.mymemory.translated.net blob: data:",
   "worker-src 'self' blob: https://cdn.jsdelivr.net",
   "child-src 'self' blob:",
   "frame-src 'self' blob:",

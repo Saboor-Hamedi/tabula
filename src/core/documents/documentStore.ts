@@ -13,11 +13,14 @@ import {
   normalizeSessionFileKey,
   saveDocumentEmbeddings,
   saveSessionAttachedFile,
-  type PersistedDocChunkRecord,
 } from '../storage/persistence'
 import type { DocumentFileKind, SessionDocument } from '../types'
-import { embedText, rankChunksHybrid, type SearchableChunk } from './embedder'
-import { parseDocumentFile } from './parseDocument'
+import {
+  parseAndEmbedWordInWorker,
+  processPagesInWorker,
+} from '../workers/documentClient'
+import { rankChunksHybrid, type SearchableChunk } from './embedder'
+import { parseDocumentPagesOnly } from './parseDocument'
 
 const MAX_CACHED_SESSIONS = 16
 const sessionChunkCache = new Map<string, SearchableChunk[]>()
@@ -71,40 +74,36 @@ export async function ingestDocumentFile({
   onProgress,
 }: IngestDocumentInput): Promise<SessionDocument> {
   const fileKey = normalizeSessionFileKey(file.name)
-  const parsed = await parseDocumentFile(file, kind, onProgress)
-
-  onProgress?.(`Embedding ${parsed.chunks.length} passage${parsed.chunks.length === 1 ? '' : 's'} into IndexedDB…`)
-
   const now = Date.now()
-  const sessionFileKey = `${sessionId}::${fileKey}`
-  const records: PersistedDocChunkRecord[] = new Array(parsed.chunks.length)
 
-  for (let i = 0; i < parsed.chunks.length; i++) {
-    const chunk = parsed.chunks[i]
-    const embedded = embedText(chunk.text, chunk.heading)
-    records[i] = {
-      id: `${sessionFileKey}::${chunk.chunkIndex}`,
+  // Offload DOCX/DOC parsing + chunking + 384-dim semantic embedding to the dedicated Web Worker.
+  // For PDFs, pdf.js extracts pages in its own worker (plus optional OCR), then our worker chunks & embeds.
+  let workerResult
+  if (kind === 'docx' || kind === 'doc') {
+    onProgress?.('Reading Word document…')
+    const buffer = await file.arrayBuffer()
+    onProgress?.('Indexing document…')
+    workerResult = await parseAndEmbedWordInWorker({
       sessionId,
-      sessionFileKey,
       fileKey,
       fileName: file.name,
-      fileType: kind,
-      chunkIndex: chunk.chunkIndex,
-      page: chunk.page,
-      heading: chunk.heading,
-      text: chunk.text,
-      charCount: chunk.charCount,
-      wordCount: chunk.wordCount,
-      vector: embedded.vector,
-      termFreqs: embedded.termFreqs,
-      tokenCount: embedded.tokenCount,
-      savedAt: now,
-    }
-    // Yield briefly for huge 500+ chunk documents so animations stay 60fps
-    if (i > 0 && i % 80 === 0) {
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    }
+      kind,
+      buffer,
+    })
+  } else {
+    const rawPages = await parseDocumentPagesOnly(file, kind, onProgress)
+    onProgress?.(`Indexing ${rawPages.pages.length} page${rawPages.pages.length === 1 ? '' : 's'}…`)
+    workerResult = await processPagesInWorker({
+      sessionId,
+      fileKey,
+      fileName: file.name,
+      kind,
+      pages: rawPages.pages,
+      tableCount: rawPages.tableCount,
+    })
   }
+
+  const { parsed, records } = workerResult
 
   // Persist raw file + all embeddings atomically in IndexedDB
   await Promise.all([
@@ -124,10 +123,11 @@ export async function ingestDocumentFile({
     fileSize: file.size,
     uploadedAt: now,
     pageCount: parsed.pageCount,
-    chunkCount: parsed.chunks.length,
+    chunkCount: records.length,
     wordCount: parsed.wordCount,
     charCount: parsed.charCount,
     headings: parsed.headings,
+    keyTerms: parsed.keyTerms.length > 0 ? parsed.keyTerms : undefined,
     preview: parsed.preview,
     tableCount: parsed.tableCount > 0 ? parsed.tableCount : undefined,
   }

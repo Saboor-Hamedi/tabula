@@ -1134,6 +1134,8 @@
 
 .app-shell.is-workspace-shell .message-assistant .markdown p {
   margin-bottom: 12px;
+  text-align: justify;
+  text-justify: inter-word;
 }
 
 .app-shell.is-workspace-shell .message-assistant .markdown blockquote {

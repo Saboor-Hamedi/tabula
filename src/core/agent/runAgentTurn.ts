@@ -13,6 +13,7 @@ import { createDeepSeekModel, buildProviderOptions } from '../deepseek/client'
 import { getDuckDBHandle, hasDuckDBHandle } from '../duckdb/initDuckDB'
 import { buildSystemPrompt } from './systemPrompt'
 import { createAgentTools } from './tools'
+import { analyzeConversationSignals, formatUserSignalsForPrompt } from './userContext'
 import type { SaveDatasetReceipt, SaveDatasetRequest } from './datasetTools'
 import { extractStreamingCodeArg } from '../../tabula/utils/agentHelpers'
 
@@ -51,8 +52,8 @@ export interface AgentTurnResult {
  * conversation. Keeping them out also stops the transcript from growing a
  * boilerplate preamble on every turn.
  */
-const MAX_HISTORY_MESSAGES = 6
-const MAX_HISTORY_CHARS = 9_000
+const MAX_HISTORY_MESSAGES = 14
+const MAX_HISTORY_CHARS = 14_000
 
 function compactOlderAssistantMessage(content: string): string {
   // Strip large chart/mermaid/code blocks and long markdown tables from older turns
@@ -248,6 +249,9 @@ export async function runAgentTurn({
   })
 
   let streamError: Error | null = null
+  const userMemoryPrompt = formatUserSignalsForPrompt(
+    analyzeConversationSignals(history, userText),
+  )
 
   const result = streamText({
     model: createDeepSeekModel(model),
@@ -257,6 +261,7 @@ export async function runAgentTurn({
       tables: session.tables,
       documents: session.documents,
       digest,
+      userMemoryPrompt,
     }),
     messages: toModelMessages(history, userText, hiddenContext),
     ...(tools ? { tools, stopWhen: stepCountIs(MAX_AGENT_STEPS) } : {}),

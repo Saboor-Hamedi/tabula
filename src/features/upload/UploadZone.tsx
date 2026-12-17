@@ -13,7 +13,7 @@ import { UploadStatus } from './UploadStatus'
 
 export function UploadZone() {
   const { upload, uploadQueue, dbError } = useSessionState()
-  const { uploadFile, uploadFiles } = useSessionActions()
+  const { uploadFile, uploadFiles, dismissUploadErrors } = useSessionActions()
   const { usage } = useUsageStatus()
   const inputRef = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
@@ -185,7 +185,7 @@ export function UploadZone() {
         </div>
 
         {/* Upload Status Bar (if reading/ingesting) */}
-        <UploadStatus state={upload} queue={uploadQueue} />
+        <UploadStatus state={upload} queue={uploadQueue} onDismiss={dismissUploadErrors} />
 
         {/* Database Error Banner (if any) */}
         {dbError ? (

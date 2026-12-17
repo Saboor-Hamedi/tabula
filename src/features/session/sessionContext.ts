@@ -21,6 +21,18 @@ export interface SheetPickerRequest {
   sheets: SheetInfo[]
 }
 
+export interface DocumentPreviewRequest {
+  sessionId: string
+  fileName: string
+  initialPage?: number
+}
+
+export interface ReplyQuote {
+  text: string
+  source: 'assistant' | 'document'
+  label: string
+}
+
 export interface SessionState {
   dbReady: boolean
   dbError: string | null
@@ -47,11 +59,14 @@ export interface SessionState {
   clearChatConfirmOpen: boolean
   notesVersion: number
   spreadsheetSource: SpreadsheetSource | null
+  documentPreview: DocumentPreviewRequest | null
+  replyQuote: ReplyQuote | null
 }
 
 export interface SessionActions {
   uploadFile: (file: File) => Promise<void>
   uploadFiles: (files: File[]) => Promise<void>
+  dismissUploadErrors: () => void
   attachSessionFile: (sourceSessionId: string) => Promise<void>
   newChat: () => void
   selectSession: (sessionId: string) => void
@@ -96,6 +111,10 @@ export interface SessionActions {
   clearChat: () => Promise<void>
   openSpreadsheet: (source: SpreadsheetSource) => void
   closeSpreadsheet: () => void
+  openDocumentPreview: (request: DocumentPreviewRequest) => void
+  closeDocumentPreview: () => void
+  setReplyQuote: (quote: ReplyQuote | null) => void
+  clearReplyQuote: () => void
 }
 
 export type SessionContextValue = SessionState & SessionActions

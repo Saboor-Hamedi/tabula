@@ -11,6 +11,7 @@
  */
 
 import type { DocumentFileKind } from '../types'
+import { ocrScannedPdfPages } from './ocrFallback'
 
 export interface ParsedPage {
   page: number
@@ -35,6 +36,7 @@ export interface ParsedDocument {
   charCount: number
   tableCount: number
   headings: string[]
+  keyTerms: string[]
   preview: string
   chunks: ParsedDocumentChunk[]
 }
@@ -177,6 +179,187 @@ export function chunkParsedPages(pages: ParsedPage[]): ParsedDocumentChunk[] {
   return chunks
 }
 
+const KEY_TERM_STOPWORDS = new Set([
+  'about', 'above', 'after', 'again', 'against', 'all', 'also', 'and', 'any', 'are',
+  'because', 'been', 'before', 'being', 'below', 'between', 'both', 'but', 'can',
+  'could', 'did', 'does', 'doing', 'down', 'during', 'each', 'few', 'for', 'from',
+  'further', 'had', 'has', 'have', 'having', 'her', 'here', 'hers', 'herself', 'him',
+  'himself', 'his', 'how', 'into', 'its', 'itself', 'just', 'more', 'most', 'not',
+  'now', 'off', 'once', 'only', 'other', 'our', 'ours', 'out', 'over', 'own', 'page',
+  'same', 'she', 'should', 'some', 'such', 'than', 'that', 'the', 'their', 'theirs',
+  'them', 'themselves', 'then', 'there', 'these', 'they', 'this', 'those', 'through',
+  'too', 'under', 'until', 'very', 'was', 'were', 'what', 'when', 'where', 'which',
+  'while', 'who', 'whom', 'why', 'will', 'with', 'would', 'you', 'your', 'yours',
+])
+
+export function extractTopKeyTerms(text: string, limit = 12): string[] {
+  const tokens = (text || '').toLowerCase().match(/[\p{L}][\p{L}\p{N}-]{2,}/gu) ?? []
+  const counts = new Map<string, number>()
+  for (const tok of tokens) {
+    if (tok.length < 3 || KEY_TERM_STOPWORDS.has(tok) || /^\d+$/.test(tok)) continue
+    counts.set(tok, (counts.get(tok) ?? 0) + 1)
+  }
+  return Array.from(counts.entries())
+    .filter(([, count]) => count >= 2)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, limit)
+    .map(([term]) => term)
+}
+
+/** Heals words split across PDF lines by soft trailing hyphens (e.g. "improv-\ning"). */
+export function healPdfHyphenation(text: string): string {
+  return text.replace(/([a-zA-Z]{2,})-\n([a-z]{2,})/g, '$1$2')
+}
+
+function normalizeChromeSignature(line: string): string {
+  return line.trim().toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ')
+}
+
+function isStandalonePageNumber(line: string): boolean {
+  const t = line.trim()
+  return /^(?:page\s*)?\d+(?:\s*(?:of|\/)\s*\d+)?$/i.test(t) || /^[-–—]\s*\d+\s*[-–—]$/.test(t)
+}
+
+/**
+ * Strips repeating running headers/footers and standalone page numbers across
+ * multi-page PDFs so they never pollute chunks or embeddings.
+ */
+export function stripRepeatingPageChrome(rawPages: Array<{ page: number; lines: string[]; headings: string[] }>): Array<{ page: number; lines: string[]; headings: string[] }> {
+  if (rawPages.length < 3) return rawPages
+  const topCounts = new Map<string, number>()
+  const bottomCounts = new Map<string, number>()
+
+  for (const p of rawPages) {
+    const nonEmpty = p.lines.filter((l) => l.trim().length > 0)
+    if (nonEmpty.length === 0) continue
+    const topSig = normalizeChromeSignature(nonEmpty[0])
+    const botSig = normalizeChromeSignature(nonEmpty[nonEmpty.length - 1])
+    if (topSig) topCounts.set(topSig, (topCounts.get(topSig) ?? 0) + 1)
+    if (botSig) bottomCounts.set(botSig, (bottomCounts.get(botSig) ?? 0) + 1)
+  }
+
+  const threshold = Math.ceil(rawPages.length * 0.6)
+  const repeatedTop = new Set(
+    Array.from(topCounts.entries())
+      .filter(([, count]) => count >= threshold)
+      .map(([sig]) => sig),
+  )
+  const repeatedBottom = new Set(
+    Array.from(bottomCounts.entries())
+      .filter(([, count]) => count >= threshold)
+      .map(([sig]) => sig),
+  )
+
+  return rawPages.map((p) => {
+    const lines = [...p.lines]
+    while (lines.length > 0 && !lines[0].trim()) lines.shift()
+    if (lines.length > 0) {
+      const first = lines[0]
+      if (isStandalonePageNumber(first) || repeatedTop.has(normalizeChromeSignature(first))) {
+        lines.shift()
+      }
+    }
+    while (lines.length > 0 && !lines[lines.length - 1].trim()) lines.pop()
+    if (lines.length > 0) {
+      const last = lines[lines.length - 1]
+      if (isStandalonePageNumber(last) || repeatedBottom.has(normalizeChromeSignature(last))) {
+        lines.pop()
+      }
+    }
+    return { ...p, lines }
+  })
+}
+
+/** Converts consecutive pipe-delimited PDF table lines into clean Markdown tables. */
+export function formatDetectedPdfTables(lines: string[]): { text: string; tableCount: number } {
+  const out: string[] = []
+  let tableCount = 0
+  let i = 0
+
+  while (i < lines.length) {
+    const line = lines[i]
+    if (line.includes(' | ')) {
+      const tableRun: string[][] = []
+      let j = i
+      while (j < lines.length && lines[j].includes(' | ')) {
+        const cells = lines[j].split(' | ').map((c) => escapeMdCell(c))
+        if (cells.length >= 2) {
+          tableRun.push(cells)
+        } else {
+          break
+        }
+        j += 1
+      }
+      if (tableRun.length >= 2) {
+        tableCount += 1
+        const colCount = Math.max(...tableRun.map((r) => r.length))
+        const padRow = (r: string[]) =>
+          Array.from({ length: colCount }, (_, idx) => r[idx] ?? '—')
+        const header = padRow(tableRun[0])
+        const sep = header.map(() => '---')
+        out.push('')
+        out.push(`| ${header.join(' | ')} |`)
+        out.push(`| ${sep.join(' | ')} |`)
+        for (const bodyRow of tableRun.slice(1)) {
+          out.push(`| ${padRow(bodyRow).join(' | ')} |`)
+        }
+        out.push('')
+        i = j
+        continue
+      }
+    }
+    out.push(line)
+    i += 1
+  }
+
+  return { text: out.join('\n'), tableCount }
+}
+
+interface PdfTextRun {
+  x: number
+  width: number
+  fontSize: number
+  str: string
+}
+
+/** Joins PDF text runs on a single visual line using X-geometry to preserve words & columns. */
+export function joinPdfLineRuns(runs: PdfTextRun[]): { text: string; maxFontSize: number } {
+  if (runs.length === 0) return { text: '', maxFontSize: 10 }
+  const sorted = [...runs].sort((a, b) => a.x - b.x)
+  let out = ''
+  let maxFontSize = 0
+  let prevEnd: number | null = null
+  let prevFontSize = 10
+
+  for (const run of sorted) {
+    if (run.fontSize > maxFontSize) maxFontSize = run.fontSize
+    const s = run.str
+    if (!s) continue
+    if (prevEnd === null) {
+      out = s
+    } else {
+      const refSize = Math.max(6, Math.min(prevFontSize, run.fontSize) || 10)
+      const gap = run.x - prevEnd
+      const alreadySpaced = out.endsWith(' ') || s.startsWith(' ')
+      if (gap > refSize * 1.95 && out.trim().length > 0 && s.trim().length > 0) {
+        out = `${out.trimEnd()} | ${s.trimStart()}`
+      } else if (!alreadySpaced && gap >= refSize * 0.16) {
+        out += ` ${s}`
+      } else {
+        out += s
+      }
+    }
+    const approxWidth = run.width > 0 ? run.width : s.length * (run.fontSize * 0.48)
+    prevEnd = run.x + approxWidth
+    prevFontSize = run.fontSize || prevFontSize
+  }
+
+  return {
+    text: out.replace(/[ \t]{2,}/g, ' ').trim(),
+    maxFontSize: maxFontSize || 10,
+  }
+}
+
 let pdfWorkerConfigured = false
 
 async function parsePdfBuffer(
@@ -202,7 +385,11 @@ async function parsePdfBuffer(
   })
   const doc = await loadingTask.promise
   const totalPages = doc.numPages
-  const pages: ParsedPage[] = []
+  const rawPages: Array<{
+    page: number
+    entries: Array<{ text: string; fontSize: number; blankBefore: boolean }>
+  }> = []
+  const allFontSizes: number[] = []
 
   try {
     for (let pageNum = 1; pageNum <= totalPages; pageNum++) {
@@ -212,67 +399,126 @@ async function parsePdfBuffer(
       const page = await doc.getPage(pageNum)
       const textContent = await page.getTextContent()
 
-      // Group text items by Y-coordinate line so tables and columns stay readable
-      const lines: Array<{ y: number; items: Array<{ x: number; str: string }> }> = []
-      const yTolerance = 2.5
+      // Group text items by Y-coordinate line with adaptive font-size tolerance
+      const lines: Array<{ y: number; runs: PdfTextRun[] }> = []
 
       for (const rawItem of textContent.items) {
         if (!('str' in rawItem) || typeof rawItem.str !== 'string') continue
         const str = rawItem.str
         if (!str) continue
-        const transform = Array.isArray(rawItem.transform) ? rawItem.transform : [1, 0, 0, 1, 0, 0]
+        const transform = Array.isArray(rawItem.transform) ? rawItem.transform : [10, 0, 0, 10, 0, 0]
         const x = Number(transform[4]) || 0
         const y = Number(transform[5]) || 0
+        const fontSize = Math.max(
+          6,
+          Math.round((Math.hypot(Number(transform[0]) || 0, Number(transform[1]) || 0) || Math.abs(Number(transform[3]) || 10)) * 10) / 10,
+        )
+        const width = typeof rawItem.width === 'number' && Number.isFinite(rawItem.width) ? rawItem.width : 0
+        const yTolerance = Math.max(2.2, fontSize * 0.32)
 
         let targetLine = lines.find((l) => Math.abs(l.y - y) <= yTolerance)
         if (!targetLine) {
-          targetLine = { y, items: [] }
+          targetLine = { y, runs: [] }
           lines.push(targetLine)
         }
-        targetLine.items.push({ x, str })
+        targetLine.runs.push({ x, width, fontSize, str })
       }
 
-      // Sort top-to-bottom (higher Y first in PDF coordinates), left-to-right within line
       lines.sort((a, b) => b.y - a.y)
-      const pageLines: string[] = []
+      const entries: Array<{ text: string; fontSize: number; blankBefore: boolean }> = []
       let prevY: number | null = null
+      let prevSize = 10
 
       for (const line of lines) {
-        line.items.sort((a, b) => a.x - b.x)
-        const text = line.items
-          .map((it) => it.str)
-          .join(' ')
-          .replace(/\s{2,}/g, ' ')
-          .trim()
-        if (!text) continue
-        if (prevY !== null && prevY - line.y > 18) {
-          pageLines.push('')
-        }
-        pageLines.push(text)
+        const joined = joinPdfLineRuns(line.runs)
+        if (!joined.text) continue
+        const blankBefore =
+          prevY !== null && prevY - line.y > Math.max(15, prevSize * 1.55)
+        entries.push({ text: joined.text, fontSize: joined.maxFontSize, blankBefore })
+        allFontSizes.push(joined.maxFontSize)
         prevY = line.y
+        prevSize = joined.maxFontSize
       }
 
-      const pageText = normalizeWhitespace(pageLines.join('\n'))
-      const headings = pageLines
-        .filter((l) => looksLikeHeading(l))
-        .map(cleanHeadingLabel)
-        .slice(0, 6)
-
-      if (pageText) {
-        pages.push({ page: pageNum, text: pageText, headings })
+      rawPages.push({ page: pageNum, entries })
+      try {
+        page.cleanup?.()
+      } catch {
+        // Ignore page cleanup errors
       }
-      page.cleanup()
 
-      // Yield to event loop periodically so large PDFs never block UI rendering
       if (pageNum % 15 === 0) {
         await new Promise((resolve) => setTimeout(resolve, 0))
       }
     }
+
+    // Check if the PDF is scanned / image-only (< 40 selectable characters total)
+    const totalSelectableChars = rawPages.reduce(
+      (sum, rp) => sum + rp.entries.reduce((s, e) => s + e.text.length, 0),
+      0,
+    )
+    if (totalSelectableChars < 40 && totalPages > 0) {
+      const ocrPages = await ocrScannedPdfPages(doc, onProgress)
+      if (ocrPages.length > 0) {
+        return { pages: ocrPages, tableCount: 0 }
+      }
+    }
   } finally {
-    await loadingTask.destroy()
+    try {
+      await loadingTask?.destroy?.()
+    } catch {
+      // Ignore worker teardown errors
+    }
   }
 
-  return { pages, tableCount: 0 }
+  // Compute median body font size so larger font lines are recognized as true headings
+  let medianFontSize = 10.5
+  if (allFontSizes.length > 0) {
+    const sortedSizes = [...allFontSizes].sort((a, b) => a - b)
+    medianFontSize = sortedSizes[Math.floor(sortedSizes.length / 2)] || 10.5
+  }
+  const headingSizeThreshold = medianFontSize * 1.22
+
+  const preparedPages = rawPages.map((rp) => {
+    const lines: string[] = []
+    const headings: string[] = []
+    for (const entry of rp.entries) {
+      if (entry.blankBefore) lines.push('')
+      const isLargeHeading =
+        entry.fontSize >= headingSizeThreshold &&
+        entry.text.length >= 3 &&
+        entry.text.length <= 96 &&
+        !entry.text.includes(' | ')
+      if (isLargeHeading || looksLikeHeading(entry.text)) {
+        const clean = cleanHeadingLabel(entry.text)
+        headings.push(clean)
+        lines.push(`## ${clean}`)
+      } else {
+        lines.push(entry.text)
+      }
+    }
+    return { page: rp.page, lines, headings }
+  })
+
+  const cleanedChrome = stripRepeatingPageChrome(preparedPages)
+  const pages: ParsedPage[] = []
+  let totalTables = 0
+
+  for (const p of cleanedChrome) {
+    const formatted = formatDetectedPdfTables(p.lines)
+    totalTables += formatted.tableCount
+    const healed = healPdfHyphenation(formatted.text)
+    const pageText = normalizeWhitespace(healed)
+    if (pageText) {
+      pages.push({
+        page: p.page,
+        text: pageText,
+        headings: Array.from(new Set(p.headings)).slice(0, 8),
+      })
+    }
+  }
+
+  return { pages, tableCount: totalTables }
 }
 
 function decodeXmlEntities(raw: string): string {
@@ -577,41 +823,48 @@ function parseLegacyDocBuffer(buffer: ArrayBuffer): { pages: ParsedPage[]; table
   return { pages, tableCount: 0 }
 }
 
-/**
- * Main entry point: parses a PDF, DOCX, or DOC browser File into structured pages and chunks.
- */
-export async function parseDocumentFile(
+export async function parseDocumentPagesOnly(
   file: File,
   kind: DocumentFileKind,
   onProgress?: (message: string) => void,
-): Promise<ParsedDocument> {
+): Promise<{ pages: ParsedPage[]; tableCount: number }> {
   const buffer = await file.arrayBuffer()
-  let parsed: { pages: ParsedPage[]; tableCount: number }
+  return parseDocumentBufferPages(buffer, kind, onProgress)
+}
 
+export async function parseDocumentBufferPages(
+  buffer: ArrayBuffer,
+  kind: DocumentFileKind,
+  onProgress?: (message: string) => void,
+): Promise<{ pages: ParsedPage[]; tableCount: number }> {
   if (kind === 'pdf') {
-    parsed = await parsePdfBuffer(buffer, onProgress)
-  } else if (kind === 'docx') {
-    parsed = await parseDocxBuffer(buffer, onProgress)
-  } else {
-    onProgress?.('Extracting text from Word document…')
-    // Some .doc files are actually ZIP/DOCX renamed to .doc — detect PK header
-    const header = new Uint8Array(buffer.slice(0, 4))
-    if (header[0] === 0x50 && header[1] === 0x4b && header[2] === 0x03 && header[3] === 0x04) {
-      parsed = await parseDocxBuffer(buffer, onProgress)
-    } else {
-      parsed = parseLegacyDocBuffer(buffer)
-    }
+    return parsePdfBuffer(buffer, onProgress)
   }
+  if (kind === 'docx') {
+    return parseDocxBuffer(buffer, onProgress)
+  }
+  onProgress?.('Reading Word document…')
+  // Some .doc files are actually ZIP/DOCX renamed to .doc — detect PK header
+  const header = new Uint8Array(buffer.slice(0, 4))
+  if (header[0] === 0x50 && header[1] === 0x4b && header[2] === 0x03 && header[3] === 0x04) {
+    return parseDocxBuffer(buffer, onProgress)
+  }
+  return parseLegacyDocBuffer(buffer)
+}
 
+export function buildParsedDocumentFromPages(
+  fileName: string,
+  kind: DocumentFileKind,
+  parsed: { pages: ParsedPage[]; tableCount: number },
+): ParsedDocument {
   if (parsed.pages.length === 0) {
     throw new Error(
       kind === 'pdf'
-        ? 'No selectable text was found in this PDF (it may be a scanned image-only PDF).'
+        ? 'No readable text was found in this PDF.'
         : 'No readable text could be extracted from this document.',
     )
   }
 
-  onProgress?.('Chunking document sections…')
   const chunks = chunkParsedPages(parsed.pages)
   if (chunks.length === 0) {
     throw new Error('This document did not contain readable text passages.')
@@ -628,16 +881,31 @@ export async function parseDocumentFile(
   ).slice(0, 20)
 
   const preview = allText.replace(/\s+/g, ' ').trim().slice(0, 650)
+  const keyTerms = extractTopKeyTerms(allText, 12)
 
   return {
-    fileName: file.name,
+    fileName,
     fileType: kind,
     pageCount: parsed.pages.length,
     wordCount: countWords(allText),
     charCount: allText.length,
     tableCount: parsed.tableCount,
     headings,
+    keyTerms,
     preview,
     chunks,
   }
+}
+
+/**
+ * Main entry point: parses a PDF, DOCX, or DOC browser File into structured pages and chunks.
+ */
+export async function parseDocumentFile(
+  file: File,
+  kind: DocumentFileKind,
+  onProgress?: (message: string) => void,
+): Promise<ParsedDocument> {
+  const parsed = await parseDocumentPagesOnly(file, kind, onProgress)
+  onProgress?.('Organizing document sections…')
+  return buildParsedDocumentFromPages(file.name, kind, parsed)
 }

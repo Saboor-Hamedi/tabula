@@ -24,9 +24,11 @@ export interface SessionDocument {
   charCount: number
   /** Extracted section headings for fast prompt grounding. */
   headings: string[]
+  /** Top informative domain terms extracted from the document. */
+  keyTerms?: string[]
   /** Clean opening excerpt so the agent immediately understands the document. */
   preview: string
-  /** Number of tables extracted from the document (e.g. DOCX tables). */
+  /** Number of tables extracted from the document (e.g. DOCX/PDF tables). */
   tableCount?: number
 }
 

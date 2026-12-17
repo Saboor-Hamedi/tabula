@@ -42,9 +42,8 @@ export const Welcome = memo(function Welcome() {
     if (userTables.length === 0 && docs.length > 0) {
       const totalPages = docs.reduce((sum, d) => sum + (d.pageCount || 0), 0)
       const totalWords = docs.reduce((sum, d) => sum + (d.wordCount || 0), 0)
-      const totalChunks = docs.reduce((sum, d) => sum + (d.chunkCount || 0), 0)
       const docNames = docs.map((d) => `**${d.fileName}**`).join(', ')
-      const paragraph = `Embedded ${docNames} locally in IndexedDB (**${formatCount(totalPages)}** page${totalPages === 1 ? '' : 's'}, **${formatCount(totalWords)}** words across **${formatCount(totalChunks)}** searchable chunks). Ask any question and get page-cited answers.`
+      const paragraph = `Loaded ${docNames} privately on your device (**${formatCount(totalPages)}** page${totalPages === 1 ? '' : 's'}, **${formatCount(totalWords)}** words). Ask any question and get clear, page-cited answers.`
       const starters: StarterItem[] = [
         {
           icon: FileIcon,

@@ -52,6 +52,7 @@ export function FilePanel() {
   const { activeSession, digest, isStreaming } = useSessionState()
   const {
     openSpreadsheet,
+    openDocumentPreview,
     sendMessage,
     uploadFiles,
     removeSessionDocument,
@@ -230,6 +231,21 @@ export function FilePanel() {
                 <button
                   type="button"
                   className="tool-btn"
+                  onClick={() =>
+                    openDocumentPreview({
+                      sessionId: activeSession.id,
+                      fileName: doc.fileName,
+                      initialPage: 1,
+                    })
+                  }
+                  title={`Preview ${doc.fileName}`}
+                >
+                  <ExternalIcon size={11} />
+                  <span>Open</span>
+                </button>
+                <button
+                  type="button"
+                  className="tool-btn"
                   onClick={() => void downloadSessionDocument(activeSession.id, doc.fileName)}
                   title={`Download ${doc.fileName}`}
                 >
@@ -246,7 +262,7 @@ export function FilePanel() {
                 </button>
               </header>
               <div className="file-panel-note" style={{ marginTop: 6 }}>
-                {formatCount(doc.wordCount)} words · {doc.chunkCount} IndexedDB chunks
+                {formatCount(doc.wordCount)} words · {doc.pageCount} page{doc.pageCount === 1 ? '' : 's'}
                 {doc.tableCount ? ` · ${doc.tableCount} tables` : ''}
               </div>
               <div className="file-health-actions" style={{ marginTop: 8 }}>
